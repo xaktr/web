@@ -1,55 +1,122 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useRef } from 'react';
 
-/**
- * SonarWaterfall: High-performance, Hardware-Accelerated Side-Scan Sonar Waterfall
- * Uses GPU-accelerated offscreen canvas buffering to prevent flickering and eliminate CPU bottlenecks.
- */
-export default function SonarWaterfall({ viewMode = 'detection', simActive = true, onPingUpdate }) {
+export const SONAR_TARGETS = [
+  {
+    id: 'ghost-net',
+    label: 'GHOST_NET',
+    confidence: '95.4%',
+    channel: 'STARBOARD',
+    baseY: 110,
+    offsetX: 148,
+    w: 42,
+    h: 28,
+    shadowW: 84,
+    slantRange: '18.4 m',
+    shadowHeight: '1.4 m',
+    geo: '12°58\'24.8"N, 80°15\'09.2"E',
+    verdict: 'CONFIRMED DEBRIS',
+    rejected: false,
+    note: 'Tangled polypropylene net cluster with distinct elongated acoustic shadow.'
+  },
+  {
+    id: 'submerged-drum',
+    label: 'METAL_DRUM',
+    confidence: '91.8%',
+    channel: 'PORT',
+    baseY: 315,
+    offsetX: -185,
+    w: 28,
+    h: 22,
+    shadowW: 58,
+    slantRange: '15.2 m',
+    shadowHeight: '0.9 m',
+    geo: '12°58\'25.4"N, 80°15\'08.6"E',
+    verdict: 'CONFIRMED ANOMALY',
+    rejected: false,
+    note: 'High specular backscatter return and crisp cylindrical shadow cast port-side.'
+  },
+  {
+    id: 'rock-clutter',
+    label: 'ROCK_CLUTTER',
+    confidence: '18.0%',
+    channel: 'STARBOARD',
+    baseY: 475,
+    offsetX: 78,
+    w: 32,
+    h: 20,
+    shadowW: 8,
+    slantRange: '9.6 m',
+    shadowHeight: '0.1 m',
+    geo: '12°58\'26.1"N, 80°15\'09.0"E',
+    verdict: 'FILTERED (LOW SHADOW)',
+    rejected: true,
+    note: 'Flat benthic rock patch rejected by Stage 04 highlight-to-shadow ratio physics check.'
+  }
+];
+
+export default function SonarWaterfall({
+  viewMode = 'detection',
+  simActive = true,
+  speed = 1,
+  gain = 1,
+  showShadows = true,
+  selectedTargetId = 'ghost-net',
+  onSelectTarget,
+  onPingUpdate,
+  heightPx = 310
+}) {
   const canvasRef = useRef(null);
   const animRef = useRef(null);
+  const hoverRef = useRef({ active: false, x: 0, y: 0 });
+  const screenTargetsRef = useRef([]);
 
-  // Keep references to props so they don't re-trigger the canvas animation loop
-  const propsRef = useRef({ viewMode, simActive, onPingUpdate });
-  useEffect(() => {
-    propsRef.current = { viewMode, simActive, onPingUpdate };
-  }, [viewMode, simActive, onPingUpdate]);
-
-  const [telemetry, setTelemetry] = useState({
-    ping: 1482,
-    range: 18.4,
-    altitude: 6.8,
-    speed: 3.4,
-    snr: 18.2,
-    lat: "12°58'24.8\"N",
-    lon: "80°15'09.2\"E"
+  const propsRef = useRef({
+    viewMode,
+    simActive,
+    speed,
+    gain,
+    showShadows,
+    selectedTargetId,
+    onSelectTarget,
+    onPingUpdate
   });
+
+  useEffect(() => {
+    propsRef.current = {
+      viewMode,
+      simActive,
+      speed,
+      gain,
+      showShadows,
+      selectedTargetId,
+      onSelectTarget,
+      onPingUpdate
+    };
+  }, [viewMode, simActive, speed, gain, showShadows, selectedTargetId, onSelectTarget, onPingUpdate]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
     const ctx = canvas.getContext('2d', { alpha: false });
 
-    const width = 800;
-    const height = 300;
+    const width = 820;
+    const height = 310;
+    const texHeight = 600;
     canvas.width = width;
     canvas.height = height;
-
-    // --- 1. BUILD OFFSCREEN TEXTURE CANVAS (Generates ONCE per viewMode) ---
-    // Offscreen canvas is 2x height (600px) so it tiles seamlessly
-    const texHeight = 600;
-    const offscreen = document.createElement('canvas');
-    offscreen.width = width;
-    offscreen.height = texHeight;
-    const offCtx = offscreen.getContext('2d');
 
     const midX = width / 2;
     const nadirWidth = 46;
     const portWidth = midX - nadirWidth / 2;
 
+    const offscreen = document.createElement('canvas');
+    offscreen.width = width;
+    offscreen.height = texHeight;
+    const offCtx = offscreen.getContext('2d');
+
     const imgData = offCtx.createImageData(width, texHeight);
     const data = imgData.data;
 
-    // Fast PRNG for reproducible acoustic noise
     let seed = 42;
     const pseudoRandom = () => {
       seed = (seed * 16807) % 2147483647;
@@ -61,43 +128,38 @@ export default function SonarWaterfall({ viewMode = 'detection', simActive = tru
         const idx = (y * width + x) * 4;
         const distFromCenter = Math.abs(x - midX);
 
-        // Nadir gap (Water column blind zone directly beneath AUV)
         if (distFromCenter < nadirWidth / 2) {
-          const n = pseudoRandom() * 15;
+          const n = pseudoRandom() * 12;
           data[idx] = 8 + n;
-          data[idx + 1] = 12 + n;
-          data[idx + 2] = 18 + n;
+          data[idx + 1] = 11 + n;
+          data[idx + 2] = 16 + n;
           data[idx + 3] = 255;
           continue;
         }
 
         const swathRange = (distFromCenter - nadirWidth / 2) / portWidth;
-        const falloff = Math.max(0.18, 1.0 - Math.pow(swathRange, 1.3) * 0.65);
-        const ripple = Math.sin((x * 0.08) + (y * 0.04) + Math.sin(x * 0.015) * 3) * 16;
+        const falloff = Math.max(0.2, 1.0 - Math.pow(swathRange, 1.25) * 0.62);
+        const ripple = Math.sin(x * 0.075 + y * 0.04 + Math.sin(x * 0.015) * 2.5) * 15;
         const noise = pseudoRandom() * 255;
 
-        let intensity = 0;
-
         if (viewMode === 'raw') {
-          // RAW XTF: Amber acoustic palette with speckle
-          intensity = (noise * 0.65 + ripple) * falloff;
-          data[idx] = Math.min(255, intensity * 0.95);
-          data[idx + 1] = Math.min(255, intensity * 0.75);
+          const intensity = Math.min(255, (noise * 0.62 + ripple) * falloff * gain);
+          data[idx] = Math.min(255, intensity * 0.94);
+          data[idx + 1] = Math.min(255, intensity * 0.72);
           data[idx + 2] = Math.min(255, intensity * 0.42);
         } else if (viewMode === 'clahe') {
-          // CLAHE: Equalized cyan-gray acoustic palette
-          const smoothed = (noise * 0.35 + 85 + ripple * 1.5) * falloff;
-          intensity = Math.min(255, Math.pow(smoothed / 255, 0.75) * 265);
-          data[idx] = Math.min(255, intensity * 0.6);
-          data[idx + 1] = Math.min(255, intensity * 0.75);
-          data[idx + 2] = Math.min(255, intensity * 0.95);
+          const smoothed = (noise * 0.3 + 82 + ripple * 1.45) * falloff * gain;
+          const intensity = Math.min(255, Math.pow(smoothed / 255, 0.76) * 255);
+          data[idx] = Math.min(255, intensity * 0.56);
+          data[idx + 1] = Math.min(255, intensity * 0.78);
+          data[idx + 2] = Math.min(255, intensity * 0.92);
         } else {
-          // CASCADED AI: Cobalt marine palette
-          const smoothed = (noise * 0.38 + 80 + ripple * 1.2) * falloff;
-          intensity = Math.min(255, Math.pow(smoothed / 255, 0.8) * 260);
-          data[idx] = Math.min(255, intensity * 0.55);
-          data[idx + 1] = Math.min(255, intensity * 0.72);
-          data[idx + 2] = Math.min(255, intensity * 0.98);
+          // Cascaded AI: crisp ocean-slate acoustic palette
+          const smoothed = (noise * 0.34 + 76 + ripple * 1.2) * falloff * gain;
+          const intensity = Math.min(255, Math.pow(smoothed / 255, 0.8) * 255);
+          data[idx] = Math.min(255, intensity * 0.48);
+          data[idx + 1] = Math.min(255, intensity * 0.74);
+          data[idx + 2] = Math.min(255, intensity * 0.90);
         }
 
         data[idx + 3] = 255;
@@ -106,227 +168,236 @@ export default function SonarWaterfall({ viewMode = 'detection', simActive = tru
 
     offCtx.putImageData(imgData, 0, 0);
 
-    // Target position inside the 600px offscreen buffer
-    const targetBaseY = 220;
-    const targetX = midX + 160;
-    const targetW = 42;
-    const targetH = 28;
-    const shadowW = 85;
+    SONAR_TARGETS.forEach((t) => {
+      const tx = midX + t.offsetX;
+      const ty = t.baseY;
+      const isStarboard = t.offsetX > 0;
 
-    // A) Draw Acoustic Shadow into Offscreen Canvas
-    offCtx.fillStyle = 'rgba(2, 4, 7, 0.96)';
-    offCtx.beginPath();
-    offCtx.moveTo(targetX + targetW, targetBaseY);
-    offCtx.lineTo(targetX + targetW + shadowW, targetBaseY - 5);
-    offCtx.lineTo(targetX + targetW + shadowW + 12, targetBaseY + targetH + 10);
-    offCtx.lineTo(targetX + targetW, targetBaseY + targetH);
-    offCtx.closePath();
-    offCtx.fill();
+      offCtx.fillStyle = 'rgba(3, 5, 8, 0.95)';
+      offCtx.beginPath();
+      if (isStarboard) {
+        offCtx.moveTo(tx + t.w, ty);
+        offCtx.lineTo(tx + t.w + t.shadowW, ty - 4);
+        offCtx.lineTo(tx + t.w + t.shadowW + 10, ty + t.h + 7);
+        offCtx.lineTo(tx + t.w, ty + t.h);
+      } else {
+        offCtx.moveTo(tx, ty);
+        offCtx.lineTo(tx - t.shadowW, ty - 4);
+        offCtx.lineTo(tx - t.shadowW - 10, ty + t.h + 7);
+        offCtx.lineTo(tx, ty + t.h);
+      }
+      offCtx.closePath();
+      offCtx.fill();
 
-    // B) Draw Acoustic Highlight into Offscreen Canvas
-    const highlightGrad = offCtx.createLinearGradient(targetX, targetBaseY, targetX + targetW, targetBaseY);
-    if (viewMode === 'raw') {
-      highlightGrad.addColorStop(0, '#ffe0a0');
-      highlightGrad.addColorStop(1, '#ffc060');
-    } else {
-      highlightGrad.addColorStop(0, '#ffffff');
-      highlightGrad.addColorStop(1, '#9eb4ff');
-    }
-    offCtx.fillStyle = highlightGrad;
-    offCtx.beginPath();
-    offCtx.roundRect(targetX, targetBaseY, targetW, targetH, 4);
-    offCtx.fill();
+      const grad = offCtx.createLinearGradient(tx, ty, tx + t.w, ty);
+      if (viewMode === 'raw') {
+        grad.addColorStop(0, '#ffdca8');
+        grad.addColorStop(1, '#f0a850');
+      } else {
+        grad.addColorStop(0, '#f8fafc');
+        grad.addColorStop(1, '#38bdf8');
+      }
+      offCtx.fillStyle = grad;
+      offCtx.beginPath();
+      offCtx.roundRect(tx, ty, t.w, t.h, 3);
+      offCtx.fill();
 
-    // Subtle net cross-hatch texture on object
-    offCtx.strokeStyle = 'rgba(15, 25, 45, 0.65)';
-    offCtx.lineWidth = 1.5;
-    offCtx.beginPath();
-    offCtx.moveTo(targetX + 6, targetBaseY + 4);
-    offCtx.lineTo(targetX + targetW - 6, targetBaseY + targetH - 4);
-    offCtx.moveTo(targetX + targetW - 6, targetBaseY + 4);
-    offCtx.lineTo(targetX + 6, targetBaseY + targetH - 4);
-    offCtx.stroke();
+      if (t.id === 'ghost-net') {
+        offCtx.strokeStyle = 'rgba(10, 18, 28, 0.6)';
+        offCtx.lineWidth = 1.4;
+        offCtx.beginPath();
+        offCtx.moveTo(tx + 5, ty + 4);
+        offCtx.lineTo(tx + t.w - 5, ty + t.h - 4);
+        offCtx.moveTo(tx + t.w - 5, ty + 4);
+        offCtx.lineTo(tx + 5, ty + t.h - 4);
+        offCtx.stroke();
+      }
+    });
 
-    // --- 2. GPU-ACCELERATED RENDER LOOP ---
     let scrollY = 0;
     let pingCounter = 1482;
     let lastTime = performance.now();
+    let lastTelemetryPush = 0;
     let isRunning = true;
-    let lastTelemetryUpdate = 0;
 
     const render = (time) => {
       if (!isRunning) return;
 
-      const dt = Math.min(0.05, (time - lastTime) / 1000); // cap dt to avoid giant leaps
+      const dt = Math.min(0.05, (time - lastTime) / 1000);
       lastTime = time;
 
-      const { simActive, onPingUpdate } = propsRef.current;
+      const {
+        viewMode: mode,
+        simActive: active,
+        speed: spd,
+        showShadows: drawShadows,
+        selectedTargetId: selectedId,
+        onPingUpdate: notifyPing
+      } = propsRef.current;
 
-      if (simActive) {
-        // Scroll at constant 42px per second
-        scrollY = (scrollY + dt * 42) % texHeight;
-        pingCounter += dt * 15;
+      if (active) {
+        scrollY = (scrollY + dt * 40 * spd) % texHeight;
+        pingCounter += dt * 14 * spd;
 
-        // Throttled telemetry update (every 400ms) - DOES NOT RECREATE CANVAS
-        if (time - lastTelemetryUpdate > 400) {
-          lastTelemetryUpdate = time;
+        if (time - lastTelemetryPush > 450) {
+          lastTelemetryPush = time;
           const p = Math.floor(pingCounter);
-          const r = +(18.0 + Math.sin(time / 1400) * 1.5).toFixed(1);
-          const alt = +(6.8 + Math.cos(time / 2000) * 0.3).toFixed(1);
-
-          setTelemetry(prev => ({
-            ...prev,
-            ping: p,
-            range: r,
-            altitude: alt,
-            lat: `12°58'${(24.8 + (time * 0.00001) % 0.8).toFixed(1)}"N`
-          }));
-
-          if (onPingUpdate) onPingUpdate(p, r);
+          const r = +(18.0 + Math.sin(time / 1400) * 1.4).toFixed(1);
+          if (notifyPing) notifyPing(p, r);
         }
       }
 
-      // 1. Blit offscreen buffer onto main canvas via GPU (sub-millisecond drawImage)
       const sy = Math.floor(scrollY);
       const remainingH = texHeight - sy;
 
       if (remainingH >= height) {
         ctx.drawImage(offscreen, 0, sy, width, height, 0, 0, width, height);
       } else {
-        // Tile wrap
         ctx.drawImage(offscreen, 0, sy, width, remainingH, 0, 0, width, remainingH);
         ctx.drawImage(offscreen, 0, 0, width, height - remainingH, 0, remainingH, width, height - remainingH);
       }
 
-      // Calculate where the target is currently located on screen
-      let currentScreenTargetY = (targetBaseY - sy);
-      if (currentScreenTargetY < -60) currentScreenTargetY += texHeight;
+      const visibleBoxes = [];
 
-      // 2. Render AI Detection HUD (when in 'detection' mode and target is visible)
-      if (viewMode === 'detection' && currentScreenTargetY > -50 && currentScreenTargetY < height + 40) {
-        const boxPad = 8;
-        const boxX = targetX - boxPad;
-        const boxY = currentScreenTargetY - boxPad;
-        const boxW = targetW + shadowW + boxPad * 2;
-        const boxH = targetH + boxPad * 2;
+      SONAR_TARGETS.forEach((t) => {
+        let screenY = t.baseY - sy;
+        if (screenY < -60) screenY += texHeight;
+        if (screenY < -45 || screenY > height + 40) return;
 
-        // Bounding Box
-        ctx.strokeStyle = '#3458d4';
-        ctx.lineWidth = 1.5;
-        ctx.strokeRect(boxX, boxY, boxW, boxH);
+        const tx = midX + t.offsetX;
+        const isStarboard = t.offsetX > 0;
+        const pad = 7;
+        const boxX = isStarboard ? tx - pad : tx - t.shadowW - pad;
+        const boxY = screenY - pad;
+        const boxW = t.w + t.shadowW + pad * 2;
+        const boxH = t.h + pad * 2;
 
-        // Corner reticles
-        const cornerLen = 10;
-        ctx.strokeStyle = '#6a8aff';
-        ctx.lineWidth = 2.5;
+        visibleBoxes.push({ id: t.id, x: boxX, y: boxY, w: boxW, h: boxH });
+        const isSelected = selectedId === t.id;
 
-        // Top-Left
-        ctx.beginPath();
-        ctx.moveTo(boxX, boxY + cornerLen);
-        ctx.lineTo(boxX, boxY);
-        ctx.lineTo(boxX + cornerLen, boxY);
-        ctx.stroke();
+        if (mode === 'detection') {
+          if (t.rejected) {
+            ctx.strokeStyle = isSelected ? '#FF5232' : 'rgba(180, 190, 205, 0.5)';
+            ctx.setLineDash([4, 4]);
+            ctx.lineWidth = isSelected ? 2 : 1;
+            ctx.strokeRect(boxX, boxY, boxW, boxH);
+            ctx.setLineDash([]);
 
-        // Top-Right
-        ctx.beginPath();
-        ctx.moveTo(boxX + boxW - cornerLen, boxY);
-        ctx.lineTo(boxX + boxW, boxY);
-        ctx.lineTo(boxX + boxW, boxY + cornerLen);
-        ctx.stroke();
+            ctx.fillStyle = 'rgba(11, 14, 18, 0.9)';
+            ctx.fillRect(boxX, boxY - 17, 170, 16);
+            ctx.fillStyle = '#cbd5e1';
+            ctx.font = '500 9px "JetBrains Mono", monospace';
+            ctx.textAlign = 'left';
+            ctx.fillText('REJECTED · LOW SHADOW', boxX + 5, boxY - 5);
+          } else {
+            const boxColor = isSelected ? '#FF5232' : '#38BDF8';
+            ctx.strokeStyle = boxColor;
+            ctx.lineWidth = isSelected ? 2 : 1.4;
+            ctx.strokeRect(boxX, boxY, boxW, boxH);
 
-        // Bottom-Left
-        ctx.beginPath();
-        ctx.moveTo(boxX, boxY + boxH - cornerLen);
-        ctx.lineTo(boxX, boxY + boxH);
-        ctx.lineTo(boxX + cornerLen, boxY + boxH);
-        ctx.stroke();
+            const c = 8;
+            ctx.lineWidth = 2.4;
+            ctx.beginPath();
+            ctx.moveTo(boxX, boxY + c); ctx.lineTo(boxX, boxY); ctx.lineTo(boxX + c, boxY);
+            ctx.moveTo(boxX + boxW - c, boxY); ctx.lineTo(boxX + boxW, boxY); ctx.lineTo(boxX + boxW, boxY + c);
+            ctx.moveTo(boxX, boxY + boxH - c); ctx.lineTo(boxX, boxY + boxH); ctx.lineTo(boxX + c, boxY + boxH);
+            ctx.moveTo(boxX + boxW - c, boxY + boxH); ctx.lineTo(boxX + boxW, boxY + boxH); ctx.lineTo(boxX + boxW, boxY + boxH - c);
+            ctx.stroke();
 
-        // Bottom-Right
-        ctx.beginPath();
-        ctx.moveTo(boxX + boxW - cornerLen, boxY + boxH);
-        ctx.lineTo(boxX + boxW, boxY + boxH);
-        ctx.lineTo(boxX + boxW, boxY + boxH - cornerLen);
-        ctx.stroke();
+            ctx.fillStyle = boxColor;
+            ctx.fillRect(boxX, boxY - 19, 168, 18);
+            ctx.fillStyle = '#090D12';
+            ctx.font = '600 9px "JetBrains Mono", monospace';
+            ctx.textAlign = 'left';
+            ctx.fillText(`${t.label} · ${t.confidence}`, boxX + 6, boxY - 6);
 
-        // Pill Label
-        ctx.fillStyle = '#3458d4';
-        ctx.fillRect(boxX, boxY - 20, 172, 19);
+            if (drawShadows) {
+              ctx.fillStyle = 'rgba(9, 13, 18, 0.9)';
+              ctx.fillRect(boxX, boxY + boxH + 3, 174, 17);
+              ctx.fillStyle = '#bae6fd';
+              ctx.font = '500 8.5px "JetBrains Mono", monospace';
+              ctx.fillText(`SHADOW H: ${t.shadowHeight} · R: ${t.slantRange}`, boxX + 5, boxY + boxH + 14);
+            }
+          }
+        }
+      });
 
-        ctx.fillStyle = '#ffffff';
-        ctx.font = 'bold 9px "DM Mono", monospace';
-        ctx.fillText('YOLO26n · GHOST_NET: 95.4%', boxX + 6, boxY - 7);
+      screenTargetsRef.current = visibleBoxes;
 
-        // Sub-HUD telemetry
-        ctx.fillStyle = 'rgba(13, 17, 23, 0.92)';
-        ctx.fillRect(boxX, boxY + boxH + 3, 188, 26);
-        ctx.strokeStyle = '#2e3440';
-        ctx.lineWidth = 1;
-        ctx.strokeRect(boxX, boxY + boxH + 3, 188, 26);
-
-        ctx.fillStyle = '#9eb4ff';
-        ctx.font = '8px "DM Mono", monospace';
-        ctx.fillText(`RANGE: ${telemetry.range}m · SHADOW_H: 1.4m`, boxX + 6, boxY + boxH + 14);
-        ctx.fillText(`GEO: ${telemetry.lat}, ${telemetry.lon}`, boxX + 6, boxY + boxH + 24);
-      }
-
-      // 3. Grid & Nadir Overlays
-      ctx.strokeStyle = 'rgba(209, 106, 69, 0.55)';
-      ctx.lineWidth = 2;
+      ctx.strokeStyle = 'rgba(255, 82, 50, 0.55)';
+      ctx.lineWidth = 1.5;
       ctx.beginPath();
       ctx.moveTo(midX, 0);
       ctx.lineTo(midX, height);
       ctx.stroke();
 
-      // Range grid lines
-      ctx.strokeStyle = 'rgba(52, 88, 212, 0.16)';
+      ctx.strokeStyle = 'rgba(56, 189, 248, 0.14)';
       ctx.setLineDash([4, 4]);
       ctx.lineWidth = 1;
       ctx.beginPath();
-      ctx.moveTo(midX - 100, 0); ctx.lineTo(midX - 100, height);
-      ctx.moveTo(midX - 200, 0); ctx.lineTo(midX - 200, height);
-      ctx.moveTo(midX + 100, 0); ctx.lineTo(midX + 100, height);
-      ctx.moveTo(midX + 200, 0); ctx.lineTo(midX + 200, height);
+      ctx.moveTo(midX - 105, 0); ctx.lineTo(midX - 105, height);
+      ctx.moveTo(midX - 210, 0); ctx.lineTo(midX - 210, height);
+      ctx.moveTo(midX + 105, 0); ctx.lineTo(midX + 105, height);
+      ctx.moveTo(midX + 210, 0); ctx.lineTo(midX + 210, height);
       ctx.stroke();
       ctx.setLineDash([]);
 
-      // Top Nadir Pill
-      ctx.fillStyle = '#1c2028';
-      ctx.fillRect(midX - 58, 6, 116, 16);
-      ctx.strokeStyle = '#d16a45';
+      ctx.fillStyle = '#11161D';
+      ctx.fillRect(midX - 62, 6, 124, 17);
+      ctx.strokeStyle = '#FF5232';
       ctx.lineWidth = 1;
-      ctx.strokeRect(midX - 58, 6, 116, 16);
+      ctx.strokeRect(midX - 62, 6, 124, 17);
 
-      ctx.fillStyle = '#d16a45';
-      ctx.font = '9px "DM Mono", monospace';
+      ctx.fillStyle = '#FF5232';
+      ctx.font = '500 9px "JetBrains Mono", monospace';
       ctx.textAlign = 'center';
-      ctx.fillText('NADIR (WATER COLUMN)', midX, 18);
+      ctx.fillText('NADIR WATER COLUMN', midX, 18);
 
-      // Channel Labels
       ctx.textAlign = 'left';
-      ctx.fillStyle = '#838ea3';
-      ctx.font = '9px "DM Mono", monospace';
-      ctx.fillText('◀ PORT CHANNEL [-25.0m]', 12, 18);
+      ctx.fillStyle = '#94a3b8';
+      ctx.fillText('◀ PORT [-25.0m]', 12, 18);
 
       ctx.textAlign = 'right';
-      ctx.fillText('STARBOARD CHANNEL [+25.0m] ▶', width - 12, 18);
+      ctx.fillText('STARBOARD [+25.0m] ▶', width - 12, 18);
 
-      // Bottom Status Line
+      const hv = hoverRef.current;
+      if (hv.active) {
+        ctx.strokeStyle = 'rgba(248, 250, 252, 0.45)';
+        ctx.setLineDash([3, 3]);
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(hv.x, 26); ctx.lineTo(hv.x, height - 20);
+        ctx.moveTo(0, hv.y); ctx.lineTo(width, hv.y);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        const signedRange = (((hv.x - midX) / portWidth) * 25).toFixed(1);
+        const label = `${Number(signedRange) >= 0 ? '+' : ''}${signedRange}m`;
+        const tipX = Math.min(width - 68, Math.max(8, hv.x + 8));
+        const tipY = Math.max(36, hv.y - 8);
+        ctx.fillStyle = 'rgba(11, 14, 18, 0.92)';
+        ctx.fillRect(tipX, tipY - 14, 58, 16);
+        ctx.fillStyle = '#f8fafc';
+        ctx.textAlign = 'left';
+        ctx.font = '500 9px "JetBrains Mono", monospace';
+        ctx.fillText(label, tipX + 6, tipY - 3);
+      }
+
       ctx.textAlign = 'left';
-      ctx.fillStyle = '#626a74';
-      ctx.font = '8px "DM Mono", monospace';
-      ctx.fillText(`SWATH: 50.0m · BEAM: 50° · AUV HEADING: 042° · PING: #${Math.floor(pingCounter)}`, 12, height - 8);
+      ctx.fillStyle = '#94a3b8';
+      ctx.font = '500 8.5px "JetBrains Mono", monospace';
+      ctx.fillText(`SWATH: 50.0m · 455 kHz · PING: #${Math.floor(pingCounter)}`, 12, height - 8);
 
       ctx.textAlign = 'right';
       const modeNames = {
-        raw: 'STREAM: RAW .XTF BACKSCATTER (UNFILTERED)',
-        clahe: 'STREAM: LEE-DESPECKLED + CLAHE EQUALIZED',
-        detection: 'STREAM: CASCADED AI (YOLO26n INT8 + ATTENTION U-NET)'
+        raw: 'RAW .XTF BACKSCATTER',
+        clahe: 'LEE + CLAHE EQUALIZED',
+        detection: 'YOLO26n INT8 + ATTENTION U-NET'
       };
-      ctx.fillText(modeNames[viewMode] || '', width - 12, height - 8);
+      ctx.fillText(modeNames[mode] || '', width - 12, height - 8);
 
-      // Ping Scanline Indicator
-      if (simActive) {
-        ctx.strokeStyle = viewMode === 'raw' ? 'rgba(255, 192, 96, 0.8)' : 'rgba(74, 114, 255, 0.9)';
+      if (active) {
+        ctx.strokeStyle = mode === 'raw' ? 'rgba(240, 168, 80, 0.8)' : 'rgba(56, 189, 248, 0.85)';
         ctx.lineWidth = 2;
         ctx.beginPath();
         ctx.moveTo(0, 2);
@@ -343,19 +414,52 @@ export default function SonarWaterfall({ viewMode = 'detection', simActive = tru
       isRunning = false;
       if (animRef.current) cancelAnimationFrame(animRef.current);
     };
-  }, [viewMode]); // Re-renders offscreen texture ONLY when viewMode changes!
+  }, [viewMode, gain]);
+
+  const toCanvasCoords = (e) => {
+    const canvas = canvasRef.current;
+    if (!canvas) return { x: 0, y: 0 };
+    const rect = canvas.getBoundingClientRect();
+    return {
+      x: ((e.clientX - rect.left) / rect.width) * canvas.width,
+      y: ((e.clientY - rect.top) / rect.height) * canvas.height
+    };
+  };
+
+  const handleMouseMove = (e) => {
+    const pos = toCanvasCoords(e);
+    hoverRef.current = { active: true, ...pos };
+  };
+
+  const handleMouseLeave = () => {
+    hoverRef.current.active = false;
+  };
+
+  const handleClick = (e) => {
+    const pos = toCanvasCoords(e);
+    const hit = screenTargetsRef.current.find(
+      (b) => pos.x >= b.x && pos.x <= b.x + b.w && pos.y >= b.y && pos.y <= b.y + b.h
+    );
+    if (hit && onSelectTarget) {
+      onSelectTarget(hit.id);
+    }
+  };
 
   return (
     <div className="sonar-canvas-wrap">
       <canvas
         ref={canvasRef}
         className="sonar-waterfall-canvas"
+        onMouseMove={handleMouseMove}
+        onMouseLeave={handleMouseLeave}
+        onClick={handleClick}
         style={{
           width: '100%',
-          height: '290px',
+          height: `${heightPx}px`,
           display: 'block',
           borderRadius: '8px',
-          background: '#0a0d12'
+          background: '#090D12',
+          cursor: 'crosshair'
         }}
       />
     </div>

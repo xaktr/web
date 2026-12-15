@@ -1,35 +1,64 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import {
   ArrowDownRight, ArrowUpRight, ArrowRight, Github, Linkedin, Mail,
-  Menu, X, Sparkles, Terminal, Code2, Layers3, ExternalLink, MoveUpRight,
-  ChevronDown, Command, MousePointer2, Sun, Moon
+  Menu, X, ExternalLink, Sun, Moon, Copy, Check, ChevronDown, ChevronUp, Terminal
 } from 'lucide-react';
 import './styles.css';
 import NemoPage from './NemoPage';
+import HeroWorkbench from './HeroWorkbench';
+import SonarWaterfall from './SonarWaterfall';
 
 const logoUrl = `${import.meta.env.BASE_URL}logo.svg`;
 
-const projects = [
+const notebookEntries = [
   {
-    number: '01',
-    title: 'NEMO',
-    type: 'COMPUTER VISION · UNDERWATER SYSTEMS',
-    description: 'An exploration into using side-scan sonar imagery to help identify marine debris and seafloor anomalies.',
-    stack: ['Python', 'Computer Vision', 'Machine Learning'],
-    tone: 'mint',
-    mark: 'N',
-    details: 'Exploring how side-scan sonar imagery and computer vision could help identify marine debris and seafloor anomalies. The goal is to turn noisy acoustic images into useful, location-aware information for analysts.',
-    status: 'IN DEVELOPMENT'
-
+    id: 'method',
+    label: '01 · Method',
+    title: 'Understand the mechanics before wrapping them in UI.',
+    body: 'Most bugs come from rushing to code before reading the constraints closely. I prefer sketching the problem on paper, checking edge cases first, and building upward from clear fundamentals.'
+  },
+  {
+    id: 'acoustics',
+    label: '02 · Acoustics',
+    title: 'Reading shadows instead of highlights underwater.',
+    body: 'While building NEMO for SIH 2026, the key insight was that sonar highlights scatter wildly across materials, whereas the acoustic shadow cast behind an object reliably encodes its height and relief.'
+  },
+  {
+    id: 'craft',
+    label: '03 · Craft',
+    title: 'Software should feel calm, fast, and responsive.',
+    body: 'Good tools stay out of the way while giving immediate feedback. I enjoy pairing systems curiosity in C/C++ and Python with tactile, interactive web interfaces.'
   }
 ];
 
-const skills = [
+const skillDetails = {
+  C: 'Learning memory layout, pointers, and foundational data structures without abstractions hiding what the hardware does.',
+  'C++': 'Used for algorithmic problem solving, STL fluency, and building intuition around performance and type systems.',
+  Python: 'Primary language for NEMO — parsing binary .XTF sonar logs, filtering acoustic speckle, and running CV inference.',
+  JavaScript: 'Building interactive browser tools, canvas simulations, and client-side state logic.',
+  React: 'Structuring component-driven interfaces, live telemetry consoles, and responsive dashboards.',
+  'HTML & CSS': 'Clean layout architecture, typography, responsive grids, and themeable CSS tokens.',
+  'Git & GitHub': 'Version control, collaborative branching with Team Davy.json, and automated deployment.',
+  'AI & ML': 'Applying object detection (YOLO26n), segmentation (Attention U-Net), and CycleGAN augmentation to scarce sonar imagery.',
+  'Problem Solving': 'Breaking ambiguous engineering challenges into testable pieces — from DSA practice to real-world constraints.'
+};
+
+const skillGroups = [
   { group: 'LANGUAGES', items: ['C', 'C++', 'Python', 'JavaScript'] },
   { group: 'BUILDING', items: ['React', 'HTML & CSS', 'Git & GitHub'] },
-  { group: 'EXPLORING', items: ['AI & ML', 'Problem Solving'] },
+  { group: 'EXPLORING', items: ['AI & ML', 'Problem Solving'] }
 ];
+
+const sketchbookProject = {
+  number: '02',
+  title: 'Ongoing Experiments & Systems Studies',
+  type: 'SYSTEMS · ALGORITHMS · INTERACTIVE WEB',
+  status: 'ACTIVE NOTEBOOK',
+  details:
+    'Alongside NEMO, I keep a running collection of smaller technical studies: implementing core data structures in C/C++, experimenting with real-time HTML5 canvas physics, and refining clean web layouts.',
+  stack: ['C / C++', 'HTML5 Canvas', 'Python', 'React']
+};
 
 function App() {
   const [theme, setTheme] = useState(() => {
@@ -45,17 +74,35 @@ function App() {
     }
     return 'home';
   });
+
   const [activeProject, setActiveProject] = useState(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const [scrolled, setScrolled] = useState(false);
+  const [scrollProgress, setScrollProgress] = useState(0);
   const [clock, setClock] = useState(new Date());
+
+  const [heroMode, setHeroMode] = useState('waves');
+  const heroPulseRef = useRef(null);
+
+  const [activeNoteId, setActiveNoteId] = useState('method');
+  const [nemoPeekOpen, setNemoPeekOpen] = useState(false);
+  const [selectedSkill, setSelectedSkill] = useState('Python');
+  const [emailCopied, setEmailCopied] = useState(false);
+
+  const [cliInput, setCliInput] = useState('');
+  const [cliHistory, setCliHistory] = useState([
+    { type: 'out', text: 'ankit-shell ready. Type "help" or click a command above.' }
+  ]);
+  const [cmdHistory, setCmdHistory] = useState([]);
+  const [cmdIdx, setCmdIdx] = useState(-1);
+  const cliBodyRef = useRef(null);
 
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme);
     localStorage.setItem('theme', theme);
     const meta = document.querySelector('meta[name="theme-color"]');
     if (meta) {
-      meta.setAttribute('content', theme === 'dark' ? '#1a1714' : '#E9DDD5');
+      meta.setAttribute('content', theme === 'dark' ? '#0A0A0B' : '#F7F7F5');
     }
   }, [theme]);
 
@@ -77,16 +124,33 @@ function App() {
   }, []);
 
   useEffect(() => {
-    const onScroll = () => setScrolled(window.scrollY > 20);
+    const onScroll = () => {
+      const y = window.scrollY;
+      setScrolled(y > 20);
+      const max = document.documentElement.scrollHeight - window.innerHeight;
+      setScrollProgress(max > 0 ? Math.min(100, (y / max) * 100) : 0);
+    };
+    onScroll();
     window.addEventListener('scroll', onScroll, { passive: true });
     const timer = setInterval(() => setClock(new Date()), 60000);
-    return () => { window.removeEventListener('scroll', onScroll); clearInterval(timer); };
-  }, []);
+    return () => {
+      window.removeEventListener('scroll', onScroll);
+      clearInterval(timer);
+    };
+  }, [currentView]);
 
   useEffect(() => {
     document.body.style.overflow = activeProject !== null || menuOpen ? 'hidden' : '';
-    return () => { document.body.style.overflow = ''; };
+    return () => {
+      document.body.style.overflow = '';
+    };
   }, [activeProject, menuOpen]);
+
+  useEffect(() => {
+    if (cliBodyRef.current) {
+      cliBodyRef.current.scrollTop = cliBodyRef.current.scrollHeight;
+    }
+  }, [cliHistory]);
 
   const closeMenu = () => setMenuOpen(false);
 
@@ -108,226 +172,540 @@ function App() {
     }, 50);
   };
 
+  const copyEmail = async () => {
+    try {
+      await navigator.clipboard.writeText('rajankit.ap@gmail.com');
+      setEmailCopied(true);
+      setTimeout(() => setEmailCopied(false), 2400);
+    } catch {
+      window.location.href = 'mailto:rajankit.ap@gmail.com';
+    }
+  };
+
+  const handleHeroClick = (e) => {
+    if (e.target.closest('a, button')) return;
+    const rect = e.currentTarget.getBoundingClientRect();
+    const nx = (e.clientX - rect.left) / rect.width;
+    const ny = (e.clientY - rect.top) / rect.height;
+    if (heroPulseRef.current) heroPulseRef.current(nx, ny);
+  };
+
+  const runCliCommand = (rawCmd) => {
+    const trimmed = rawCmd.trim();
+    if (!trimmed) return;
+    const cmd = trimmed.toLowerCase();
+    const nextLines = [{ type: 'cmd', text: trimmed }];
+
+    if (cmd === 'clear') {
+      setCliHistory([]);
+      setCliInput('');
+      return;
+    }
+
+    if (cmd === 'help') {
+      nextLines.push({ type: 'out', text: 'Commands: whoami | stack | nemo | contact | theme | ls | clear' });
+    } else if (cmd === 'whoami') {
+      nextLines.push({ type: 'out', text: 'Ankit Raj — 2nd-year CSE undergrad exploring systems, computer vision & clean UI.' });
+    } else if (cmd === 'stack' || cmd === 'skills') {
+      nextLines.push({ type: 'out', text: 'C, C++, Python, JavaScript, React, HTML/CSS, Git, Edge CV (YOLO26n / U-Net)' });
+    } else if (cmd === 'nemo') {
+      nextLines.push({ type: 'accent', text: 'Opening NEMO Interactive Sonar Lab (#/project/nemo)...' });
+      setTimeout(() => openNemo(), 280);
+    } else if (cmd === 'theme') {
+      const next = theme === 'dark' ? 'light' : 'dark';
+      toggleTheme();
+      nextLines.push({ type: 'accent', text: `Theme set to ${next}.` });
+    } else if (cmd === 'contact') {
+      nextLines.push({ type: 'out', text: 'rajankit.ap@gmail.com  |  github.com/xaktr  |  linkedin.com/in/xaktr' });
+    } else if (cmd === 'ls') {
+      nextLines.push({ type: 'out', text: 'about.md   nemo_sih26057/   sketchbook/   toolkit.json' });
+    } else {
+      nextLines.push({ type: 'accent', text: `Unknown command "${trimmed}". Try "help".` });
+    }
+
+    setCliHistory((prev) => [...prev, ...nextLines]);
+    setCmdHistory((prev) => [trimmed, ...prev.slice(0, 19)]);
+    setCmdIdx(-1);
+    setCliInput('');
+  };
+
+  const handleCliKeyDown = (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      runCliCommand(cliInput);
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      if (cmdHistory.length > 0) {
+        const nextIdx = Math.min(cmdHistory.length - 1, cmdIdx + 1);
+        setCmdIdx(nextIdx);
+        setCliInput(cmdHistory[nextIdx]);
+      }
+    } else if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      if (cmdIdx > 0) {
+        const nextIdx = cmdIdx - 1;
+        setCmdIdx(nextIdx);
+        setCliInput(cmdHistory[nextIdx]);
+      } else {
+        setCmdIdx(-1);
+        setCliInput('');
+      }
+    }
+  };
+
   if (currentView === 'nemo') {
     return <NemoPage onBack={() => goHome('work')} theme={theme} toggleTheme={toggleTheme} />;
   }
 
+  const activeNote = notebookEntries.find((n) => n.id === activeNoteId) || notebookEntries[0];
+
   return (
     <div className="site-shell">
-      <div className="grain" aria-hidden="true" />
       <header className={`topbar ${scrolled ? 'topbar-scrolled' : ''}`}>
         <a href="#home" className="wordmark" onClick={closeMenu} aria-label="Back to home">
           <img src={logoUrl} alt="AR" className="site-logo" />
+          <span className="wordmark-text">Ankit Raj</span>
         </a>
+
         <nav className={`nav-links ${menuOpen ? 'nav-open' : ''}`}>
-          <a href="#about" onClick={closeMenu}><span>01</span> About</a>
-          <a href="#work" onClick={closeMenu}><span>02</span> Work</a>
-          <a href="#Skills" onClick={closeMenu}><span>03</span> Skills</a>
-          <a href="#contact" onClick={closeMenu}><span>04</span> Contact</a>
-          <a className="nav-cta" href="#contact" onClick={closeMenu}>Let's talk <ArrowUpRight size={14} /></a>
+          <a href="#about" onClick={closeMenu}>About</a>
+          <a href="#work" onClick={closeMenu}>Work</a>
+          <a href="#skills" onClick={closeMenu}>Toolkit</a>
+          <a href="#contact" onClick={closeMenu}>Contact</a>
+          <a className="nav-cta" href="#contact" onClick={closeMenu}>
+            Let's talk <ArrowUpRight size={13} />
+          </a>
           <button
+            type="button"
             className="theme-toggle"
             onClick={toggleTheme}
             aria-label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
-            title={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
           >
-            {theme === 'dark' ? <Sun size={16} /> : <Moon size={16} />}
+            {theme === 'dark' ? <Sun size={15} /> : <Moon size={15} />}
           </button>
         </nav>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+
+        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
           <button
+            type="button"
             className="theme-toggle menu-theme-toggle"
             onClick={toggleTheme}
             aria-label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
-            title={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
           >
-            {theme === 'dark' ? <Sun size={16} /> : <Moon size={16} />}
+            {theme === 'dark' ? <Sun size={15} /> : <Moon size={15} />}
           </button>
-          <button className="menu-toggle" onClick={() => setMenuOpen(!menuOpen)} aria-label={menuOpen ? 'Close menu' : 'Open menu'}>
+          <button
+            type="button"
+            className="menu-toggle"
+            onClick={() => setMenuOpen(!menuOpen)}
+            aria-label={menuOpen ? 'Close menu' : 'Open menu'}
+          >
             {menuOpen ? <X size={21} /> : <Menu size={21} />}
           </button>
         </div>
+
+        <div className="scroll-progress" style={{ width: `${scrollProgress}%` }} aria-hidden="true" />
       </header>
 
       <main>
-        <section className="hero section-wrap" id="home">
-          <div className="hero-topline">
-            <span className="eyebrow"><span className="status-dot" /> OPEN TO LEARNING & COLLABORATION</span>
-          </div>
-          <div className="hero-layout">
-            <div className="hero-copy">
-              <p className="hero-pretitle">HELLO, INTERNET. I'M</p>
-              <h1>Ankit Raj</h1>
-              <div className="hero-role"><span className="role-line" /> <span> CSE UNDERGRAD <b>·</b> QUIET OBSERVER <b>·</b> CURIOUS MIND</span></div>
-              <p className="hero-description">I'm a second-year Computer Science undergrad drawn to the questions hiding beneath the surface. I tend to observe first, get curious, and build my way toward an answer.</p>
-              <div className="hero-actions">
-                <a className="button button-light" href="#work">Explore my work <ArrowDownRight size={17} /></a>
-                <a className="text-link" href="#about">A little about me <ArrowRight size={15} /></a>
-              </div>
-              <div className="hero-footnote"><span className="tiny-cross">✳</span> BUILT WITH CURIOSITY, NOT A TEMPLATE.</div>
-            </div>
-            <div className="hero-art" aria-label="Abstract interactive visual">
-              <div className="art-grid" />
-              <div className="orbit orbit-one" /><div className="orbit orbit-two" /><div className="orbit orbit-three" />
-              <div className="orbit-core">
-                <div className="pulse-core">
-                  <span className="pulse-ring" />
-                  <span className="pulse-ring pulse-ring-delayed" />
-                  <span className="pulse-dot" />
-                </div>
-                <i />
-              </div>
-              <div className="art-label art-label-top"><span>THE WORK IN PROGRESS</span></div>
-              <div className="art-label art-label-bottom"><span className="art-cross">+</span><span>LEARN / BUILD / REPEAT</span></div>
-              <div className="float-note note-one"><Code2 size={15} /><span>curiosity.exe</span></div>
-              <div className="float-note note-two"><Sparkles size={14} /><span>ideas in motion</span></div>
-              <div className="art-index">01—04</div>
-            </div>
-          </div>
-          <div className="hero-bottom">
-            <span>SCROLL TO EXPLORE</span>
-            <div className="scroll-track"><span /></div>
-            <span className="hero-time">LOCAL TIME <b>{clock.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</b></span>
-          </div>
-        </section>
+        {/* HERO */}
+        <section className="hero-section" id="home" onClick={handleHeroClick}>
+          <HeroWorkbench theme={theme} mode={heroMode} externalPulseRef={heroPulseRef} />
 
-        <section className="intro-band">
-          <div className="section-wrap intro-band-inner">
-            <span className="section-kicker">THE SHORT VERSION</span>
-            <p>Not an expert in everything.<br /><em>Just serious about getting better.</em></p>
-            <span className="intro-aside">Fail <ArrowRight size={17} /> Learn <ArrowRight size={17} /> Repeat. </span>
-          </div>
-        </section>
+          <div className="container hero-inner">
+            <div className="hero-pill">
+              <span className="pulse-indicator" />
+              <span>B.Tech CSE · Year 02 · {clock.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
+            </div>
 
-        <section className="about section-wrap section-pad" id="about">
-          <div className="section-heading">
-            <span className="section-kicker">01 / ABOUT</span>
-            <span className="heading-aside">A HUMAN BEFORE A RESUME</span>
-          </div>
-          <div className="about-grid">
-            <div className="about-left">
-              <h2>Learning by<br />making <span>things.</span></h2>
-              <div className="about-stamp"><span>EST.</span><strong>IN<br />PROGRESS</strong><span>ALWAYS</span></div>
-            </div>
-            <div className="about-right">
-              <p className="about-lead">I'm a B.Tech student interested in the space where <strong>engineering, software, and real-world problems</strong> meet.</p>
-              <p>I'm naturally quiet, but my curiosity rarely sits still. I like following a question until it becomes a project, understanding the pieces before rushing to an answer, and learning by making things. This site is a field notebook for that process — experiments, projects, questions, and the progress in between.</p>
-              <div className="about-facts">
-                <div><span>RIGHT NOW</span><strong>Second-year CSE undergrad</strong></div>
-                <div><span>MY DEFAULT MODE</span><strong>Observe first. Ask better questions.</strong></div>
-                <div><span>OFF-SCREEN</span><strong>Music, ideas & deep dives</strong></div>
-              </div>
-            </div>
-          </div>
-        </section>
+            <h1 className="hero-title">
+              Ankit Raj<span>.</span>
+            </h1>
 
-        <section className="work-section" id="work">
-          <div className="section-wrap section-pad">
-            <div className="section-heading">
-              <span className="section-kicker">02 / SELECTED WORK</span>
-              <span className="heading-aside">THOUGHTS MADE TANGIBLE</span>
-            </div>
-            <div className="work-intro">
-              <h2>Less talk.<br /><span>More proof.</span></h2>
-              <p>Projects, experiments, and questions I'm working through. Open a project to explore the thinking behind it.</p>
-            </div>
-            <div className="project-list">
-              {projects.map((project) => (
-                <button
-                  className={`project-row ${project.tone}`}
-                  key={project.number}
-                  onClick={() => {
-                    if (project.title.toLowerCase() === 'nemo') {
-                      openNemo();
-                    } else {
-                      setActiveProject(project);
-                    }
-                  }}
-                >
-                  <span className="project-number">{project.number}</span>
-                  <span className="project-mark">{project.mark}</span>
-                  <span className="project-main">
-                    <span className="project-type">{project.type}</span>
-                    <strong>{project.title}</strong>
-                    <span className="project-description">{project.description}</span>
-                    <span className="project-stack">{project.stack.map((tag) => <i key={tag}>{tag}</i>)}</span>
-                  </span>
-                  <span className="project-open"><ArrowUpRight size={21} /></span>
-                </button>
-              ))}
-            </div>
-            <div className="work-note"><span className="note-star">✳</span> THE BEST PROJECTS START WITH A GOOD QUESTION.</div>
-          </div>
-        </section>
+            <p className="hero-lead">
+              Second-year Computer Science undergraduate building at the intersection of
+              systems, applied computer vision, and thoughtful web interfaces.
+            </p>
 
-        <section className="toolkit section-wrap section-pad" id="Skills">
-          <div className="section-heading">
-            <span className="section-kicker">03 / Skills</span>
-            <span className="heading-aside">TOOLS ARE A MEANS, NOT THE POINT</span>
-          </div>
-          <div className="toolkit-layout">
-            <div>
-              <h2>Things I'm<br /><span>getting good at.</span></h2>
-              <p className="toolkit-desc">A working list, not a claim to know it all. The goal is to keep learning and use each tool for a reason.</p>
-              <div className="terminal-card">
-                <div className="terminal-top"><span /><span /><span /><i>~/learning-log</i></div>
-                <div className="terminal-body">
-                  <p><span className="terminal-green">➜</span> current_focus</p>
-                  <p className="terminal-output">build → test → understand → repeat</p>
-                  <p><span className="terminal-green">➜</span> status <span className="terminal-cursor">▋</span></p>
-                </div>
-              </div>
-            </div>
-            <div className="skill-groups">
-              {skills.map((group, i) => (
-                <div className="skill-group" key={group.group}>
-                  <div className="skill-group-head"><span>0{i + 1}</span><strong>{group.group}</strong><span className="skill-line" /></div>
-                  <div className="skill-pills">{group.items.map((skill) => <span key={skill}>{skill}<ArrowUpRight size={12} /></span>)}</div>
-                </div>
-              ))}
-            </div>
-          </div>
-        </section>
-
-        <section className="contact-section" id="contact">
-          <div className="section-wrap contact-inner">
-            <div className="section-heading">
-              <span className="section-kicker">04 / CONTACT</span>
-              <span className="heading-aside">GOOD THINGS START WITH A HELLO</span>
-            </div>
-            <div className="contact-content">
-              <div><p className="contact-overline">HAVE A QUESTION, IDEA, OR OPPORTUNITY?</p><h2>Let's make<br /><em>something matter.</em></h2></div>
-              <div className="contact-right">
-                <p>I'm always glad to meet people who enjoy learning, building, and sharing what they discover.</p>
-                <div className="social-links">
-                  <a href="https://github.com/xaktr" target="_blank" rel="noreferrer"><Github size={16} /> GitHub <ExternalLink size={12} /></a>
-                  <a href="https://www.linkedin.com/in/xaktr/" target="_blank" rel="noreferrer"><Linkedin size={16} /> LinkedIn <ExternalLink size={12} /></a>
-                  <a href="mailto:rajankit.ap@gmail.com"><Mail size={16} /> Email <ExternalLink size={12} /></a>
-                </div>
-              </div>
-            </div>            <footer className="footer">
-              <a href="#home" className="footer-logo" aria-label="Back to top">
-                <img src={logoUrl} alt="AR" className="site-logo footer-logo-img" />
+            <div className="hero-actions">
+              <button type="button" className="btn btn-accent" onClick={openNemo}>
+                Explore NEMO <ArrowUpRight size={15} />
+              </button>
+              <a className="btn btn-surface" href="#work">
+                Selected Work <ArrowDownRight size={15} />
               </a>
-              <span>Always Curious</span>
-              <a href="#home" className="back-top">BACK TO TOP <ArrowUpRight size={14} /></a>
-              <span className="footer-year">© 2026</span>
+              <a className="btn btn-text" href="#about">
+                About &amp; Notes <ArrowRight size={14} />
+              </a>
+            </div>
+          </div>
+
+          <div className="hero-canvas-controls">
+            <span>Click anywhere to ping</span>
+            <div className="canvas-mode-switch" role="tablist" aria-label="Background field mode">
+              <button
+                type="button"
+                className={`canvas-mode-btn ${heroMode === 'waves' ? 'active' : ''}`}
+                onClick={() => setHeroMode('waves')}
+              >
+                Waves
+              </button>
+              <button
+                type="button"
+                className={`canvas-mode-btn ${heroMode === 'dots' ? 'active' : ''}`}
+                onClick={() => setHeroMode('dots')}
+              >
+                Lattice
+              </button>
+            </div>
+          </div>
+        </section>
+
+        {/* 01 / ABOUT */}
+        <section className="container section-block" id="about">
+          <div className="about-grid">
+            <div>
+              <span className="section-label">01 / About</span>
+              <h2 className="section-title">Learning by making things that work.</h2>
+              <p className="about-copy">
+                I'm naturally quiet, though my curiosity rarely sits still. I like following a
+                question until it becomes a real prototype—whether that means{' '}
+                <strong>parsing raw side-scan sonar logs in Python</strong>, implementing
+                data structures in C++, or designing interfaces that respond cleanly to the user.
+              </p>
+
+              <div className="facts-list">
+                <div className="fact-row">
+                  <span>DEGREE</span>
+                  <strong>B.Tech Computer Science (2nd Year)</strong>
+                </div>
+                <div className="fact-row">
+                  <span>CURRENTLY BUILDING</span>
+                  <strong>NEMO · Underwater Sonar AI (SIH 2026)</strong>
+                </div>
+                <div className="fact-row">
+                  <span>APPROACH</span>
+                  <strong>Observe first, test assumptions, refine</strong>
+                </div>
+                <div className="fact-row">
+                  <span>OFF-SCREEN</span>
+                  <strong>Music, Games </strong>
+                </div>
+              </div>
+            </div>
+
+            <div className="notes-card" aria-label="Interactive field notes">
+              <div className="notes-tabs" role="tablist">
+                {notebookEntries.map((entry) => (
+                  <button
+                    key={entry.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={activeNoteId === entry.id}
+                    className={`notes-tab ${activeNoteId === entry.id ? 'active' : ''}`}
+                    onClick={() => setActiveNoteId(entry.id)}
+                  >
+                    {entry.label}
+                  </button>
+                ))}
+              </div>
+              <h3>{activeNote.title}</h3>
+              <p>{activeNote.body}</p>
+            </div>
+          </div>
+        </section>
+
+        {/* 02 / WORK */}
+        <section className="work-section section-block" id="work">
+          <div className="container">
+            <div className="work-head">
+              <div>
+                <span className="section-label">02 / Selected Work</span>
+                <h2 className="section-title">Featured project &amp; active studies.</h2>
+              </div>
+              <p>
+                Open the interactive NEMO Sonar Lab to test the live acoustic stream, or inspect
+                the pipeline breakdown below.
+              </p>
+            </div>
+
+            <article className="nemo-showcase">
+              <div className="nemo-showcase-grid">
+                <div className="nemo-showcase-info">
+                  <div>
+                    <div className="project-meta-row">
+                      <span>01 · COMPUTER VISION · UNDERWATER SYSTEMS</span>
+                      <span className="status-badge">SIH26057 · TEAM DAVY.JSON</span>
+                    </div>
+                    <h3>NEMO — Nautical Environment Mapping &amp; Object Detection</h3>
+                    <p>
+                      An edge-AI vision pipeline built for Autonomous Underwater Vehicles to turn
+                      noisy side-scan sonar (.XTF) waterfalls into real-time marine debris
+                      detections and georeferenced anomaly maps.
+                    </p>
+                    <div className="chip-row">
+                      <span className="chip">Python</span>
+                      <span className="chip">YOLO26n INT8</span>
+                      <span className="chip">Attention U-Net</span>
+                      <span className="chip">CycleGAN</span>
+                      <span className="chip">Jetson Orin Nano</span>
+                    </div>
+                  </div>
+
+                  <div className="showcase-actions">
+                    <button type="button" className="btn btn-accent" onClick={openNemo}>
+                      Open Sonar Lab <ArrowUpRight size={15} />
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-surface"
+                      onClick={() => setNemoPeekOpen((v) => !v)}
+                    >
+                      {nemoPeekOpen ? 'Hide Architecture' : 'Architecture'}
+                      {nemoPeekOpen ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
+                    </button>
+                  </div>
+                </div>
+
+                <div
+                  className="nemo-preview-pane"
+                  onClick={openNemo}
+                  role="button"
+                  tabIndex={0}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') openNemo();
+                  }}
+                  aria-label="Open interactive NEMO sonar lab"
+                >
+                  <div className="preview-pane-top">
+                    <span className="preview-pane-live">● LIVE ACOUSTIC PREVIEW</span>
+                    <span>455 kHz · INT8</span>
+                  </div>
+                  <SonarWaterfall viewMode="detection" simActive={true} speed={1} gain={1} showShadows={true} heightPx={235} />
+                  <div className="preview-pane-caption">
+                    <span>Click to open interactive controls &amp; shadow calculator</span>
+                    <ArrowUpRight size={14} />
+                  </div>
+                </div>
+              </div>
+
+              {nemoPeekOpen && (
+                <div className="arch-drawer">
+                  <div className="arch-col">
+                    <span>STAGE 01–02</span>
+                    <strong>.XTF Ingest &amp; Lee/CLAHE</strong>
+                    <p>Parses binary sonar pings via pyxtf and suppresses multiplicative speckle while keeping shadow edges crisp.</p>
+                  </div>
+                  <div className="arch-col">
+                    <span>STAGE 03</span>
+                    <strong>Cascaded INT8 Inference</strong>
+                    <p>NMS-free YOLO26n proposes targets; Attention U-Net extracts masks under 15W on NVIDIA Jetson.</p>
+                  </div>
+                  <div className="arch-col">
+                    <span>STAGE 04–06</span>
+                    <strong>Shadow Physics &amp; Telemetry</strong>
+                    <p>Computes height from shadow geometry to reject flat clutter and streams alerts via FastAPI.</p>
+                  </div>
+                </div>
+              )}
+            </article>
+
+            <button
+              type="button"
+              className="sketch-trigger"
+              onClick={() => setActiveProject(sketchbookProject)}
+            >
+              <div className="sketch-trigger-left">
+                <span className="sketch-index">02</span>
+                <div>
+                  <strong>Ongoing Experiments &amp; Systems Studies</strong>
+                  <span>C / C++ data structures, HTML5 canvas physics, and small tooling experiments</span>
+                </div>
+              </div>
+              <span className="sketch-cta">
+                View notes <ArrowUpRight size={15} />
+              </span>
+            </button>
+          </div>
+        </section>
+
+        {/* 03 / TOOLKIT & TERMINAL */}
+        <section className="container section-block" id="skills">
+          <div style={{ marginBottom: '42px' }}>
+            <span className="section-label">03 / Toolkit</span>
+            <h2 className="section-title">What I work with, and a live shell.</h2>
+          </div>
+
+          <div className="toolkit-grid">
+            <div>
+              {skillGroups.map((group) => (
+                <div className="skill-category" key={group.group}>
+                  <div className="skill-category-label">{group.group}</div>
+                  <div className="skill-pill-row">
+                    {group.items.map((skill) => (
+                      <button
+                        type="button"
+                        key={skill}
+                        className={`skill-btn ${selectedSkill === skill ? 'active' : ''}`}
+                        onClick={() => setSelectedSkill(skill)}
+                      >
+                        {skill}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              ))}
+
+              <div className="skill-note-line" aria-live="polite">
+                <strong>HOW I USE {selectedSkill.toUpperCase()}</strong>
+                {skillDetails[selectedSkill]}
+              </div>
+            </div>
+
+            <div className="terminal-shell" aria-label="Interactive portfolio terminal">
+              <div className="terminal-bar">
+                <div className="terminal-dots">
+                  <span />
+                  <span />
+                  <span />
+                </div>
+                <span>ankit@portfolio:~</span>
+                <Terminal size={13} />
+              </div>
+
+              <div className="terminal-chips">
+                {['help', 'whoami', 'stack', 'nemo', 'theme', 'clear'].map((cmd) => (
+                  <button
+                    key={cmd}
+                    type="button"
+                    className="t-chip"
+                    onClick={() => runCliCommand(cmd)}
+                  >
+                    {cmd}
+                  </button>
+                ))}
+              </div>
+
+              <div className="terminal-output-area" ref={cliBodyRef}>
+                {cliHistory.map((item, idx) => (
+                  <div
+                    key={idx}
+                    className={`t-line ${item.type === 'cmd' ? '' : item.type === 'accent' ? 't-accent' : 't-out'
+                      }`}
+                  >
+                    {item.type === 'cmd' && <span className="t-prompt">❯</span>}
+                    {item.text}
+                  </div>
+                ))}
+              </div>
+
+              <div className="terminal-input-bar">
+                <span className="t-prompt">❯</span>
+                <input
+                  type="text"
+                  className="terminal-input"
+                  value={cliInput}
+                  onChange={(e) => setCliInput(e.target.value)}
+                  onKeyDown={handleCliKeyDown}
+                  placeholder='Type a command (try "help" or "nemo")...'
+                  aria-label="Terminal command input"
+                />
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {/* 04 / CONTACT */}
+        <section className="contact-section" id="contact">
+          <div className="container">
+            <div className="contact-grid">
+              <div>
+                <span className="section-label">04 / Contact</span>
+                <h2 className="contact-heading">
+                  Let's build<br />
+                  <span>something real.</span>
+                </h2>
+              </div>
+
+              <div className="contact-right">
+                <p>
+                  Always happy to connect with people working on interesting engineering problems,
+                  research, or thoughtful software.
+                </p>
+
+                <button
+                  type="button"
+                  className="email-pill-btn"
+                  onClick={copyEmail}
+                  aria-label="Copy email address rajankit.ap@gmail.com"
+                >
+                  <span>rajankit.ap@gmail.com</span>
+                  <span className="copy-badge">
+                    {emailCopied ? (
+                      <>Copied <Check size={13} /></>
+                    ) : (
+                      <>Copy <Copy size={13} /></>
+                    )}
+                  </span>
+                </button>
+
+                <div className="social-row">
+                  <a className="social-pill" href="https://github.com/xaktr" target="_blank" rel="noreferrer">
+                    <Github size={15} /> GitHub <ExternalLink size={11} />
+                  </a>
+                  <a className="social-pill" href="https://www.linkedin.com/in/xaktr/" target="_blank" rel="noreferrer">
+                    <Linkedin size={15} /> LinkedIn <ExternalLink size={11} />
+                  </a>
+                  <a className="social-pill" href="mailto:rajankit.ap@gmail.com">
+                    <Mail size={15} /> Email <ExternalLink size={11} />
+                  </a>
+                </div>
+              </div>
+            </div>
+
+            <footer className="site-footer">
+              <span>ANKIT RAJ · 2026</span>
+              <a href="#home" className="back-top">
+                Back to top <ArrowUpRight size={13} />
+              </a>
             </footer>
           </div>
         </section>
       </main>
 
       {activeProject && (
-        <div className="modal-backdrop" role="presentation" onMouseDown={(e) => { if (e.target === e.currentTarget) setActiveProject(null); }}>
-          <section className={`project-modal ${activeProject.tone}`} role="dialog" aria-modal="true" aria-labelledby="modal-title">
-            <div className="modal-top"><span>PROJECT FILE / {activeProject.number}</span><button onClick={() => setActiveProject(null)} aria-label="Close project details"><X size={20} /></button></div>
-            <div className="modal-mark">{activeProject.mark}</div>
-            <span className="project-type">{activeProject.type}</span>
+        <div
+          className="modal-backdrop"
+          role="presentation"
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget) setActiveProject(null);
+          }}
+        >
+          <section className="project-modal" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+            <div className="modal-top">
+              <span>NOTEBOOK · {activeProject.number}</span>
+              <button
+                type="button"
+                className="modal-close"
+                onClick={() => setActiveProject(null)}
+                aria-label="Close project details"
+              >
+                <X size={16} />
+              </button>
+            </div>
+            <span className="section-label">{activeProject.type}</span>
             <h2 id="modal-title">{activeProject.title}</h2>
             <p className="modal-description">{activeProject.details}</p>
-            <div className="modal-status"><span>STATUS</span><strong><span className="status-dot" /> {activeProject.status}</strong></div>
-            <div className="modal-stack">{activeProject.stack.map(tag => <span key={tag}>{tag}</span>)}</div>
-            <button className="modal-done" onClick={() => setActiveProject(null)}>Back to portfolio <ArrowRight size={16} /></button>
+            <div className="chip-row" style={{ marginBottom: '24px' }}>
+              {activeProject.stack.map((tag) => (
+                <span className="chip" key={tag}>
+                  {tag}
+                </span>
+              ))}
+            </div>
+            <button type="button" className="btn btn-accent" onClick={() => setActiveProject(null)}>
+              Done <ArrowRight size={14} />
+            </button>
           </section>
         </div>
       )}

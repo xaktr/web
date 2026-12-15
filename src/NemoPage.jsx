@@ -1,61 +1,196 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import {
-  ArrowLeft, ArrowUpRight, Waves, Cpu, Layers, Eye,
-  Activity, Terminal, Database, ShieldCheck, Compass,
-  CheckCircle2, Sparkles, AlertCircle, Play, Pause,
-  Radar, Anchor, MapPin, HardDrive, Zap, BookOpen, ExternalLink,
-  Sun, Moon
+  ArrowLeft, ArrowRight, ArrowUpRight, Waves, Cpu, Compass,
+  ShieldCheck, CheckCircle2, AlertCircle, Play, Pause,
+  Zap, Sun, Moon
 } from 'lucide-react';
 import './nemo.css';
-import SonarWaterfall from './SonarWaterfall';
+import SonarWaterfall, { SONAR_TARGETS } from './SonarWaterfall';
+
+const PIPELINE_STAGES = [
+  {
+    num: '01',
+    short: 'Ingestion',
+    title: 'Data Ingestion & .XTF Parsing',
+    description:
+      'Reads raw eXtended Triton Format (.XTF) sonar recordings and extracts ping-header inertial telemetry (AUV altitude, heading, heave, pitch, and roll) via pyxtf in memory-safe chunks.',
+    input: 'Raw .XTF binary stream (500MB+)',
+    output: 'Aligned ping matrices + attitude telemetry',
+    stack: 'pyxtf · Async Chunking'
+  },
+  {
+    num: '02',
+    short: 'Denoising',
+    title: 'Acoustic Pre-Processing & CLAHE',
+    description:
+      'Suppresses multiplicative coherent acoustic speckle using Lee and Frost spatial filters while preserving crisp shadow edges, then applies Contrast Limited Adaptive Histogram Equalization across slant-range channels.',
+    input: 'Raw port/starboard backscatter arrays',
+    output: 'Despeckled, contrast-normalized swath',
+    stack: 'Lee / Frost Filters · CLAHE'
+  },
+  {
+    num: '03',
+    short: 'Edge AI',
+    title: 'Cascaded Inference (YOLO26n + U-Net)',
+    description:
+      'Runs an NMS-free YOLO26n INT8 detector over the swath to propose candidate regions, then dispatches cropped patches to Attention U-Net INT8 for pixel-level highlight and shadow segmentation.',
+    input: 'Normalized sonar waterfall windows',
+    output: 'Bounding proposals + segmented masks (<15 ms)',
+    stack: 'YOLO26n INT8 · Attention U-Net · TensorRT'
+  },
+  {
+    num: '04',
+    short: 'Physics',
+    title: 'Slant-Range & Shadow Physics',
+    description:
+      'Projects slant-range measurements onto true seafloor ground range, checks highlight-to-shadow geometry against sonar altitude to reject flat rock clutter, and georeferences targets via pyproj.',
+    input: 'Pixel masks + AUV altitude & attitude',
+    output: 'WGS84 coordinates + estimated height',
+    stack: 'Slant-Range Math · pyproj (WGS84)'
+  },
+  {
+    num: '05',
+    short: 'Reporting',
+    title: 'Structured Anomaly Packaging',
+    description:
+      'Serializes verified debris detections, bounding polygons, estimated object volume, and confidence scores into lightweight GeoJSON and CSV survey logs ready for GIS workflows.',
+    input: 'Verified georeferenced detections',
+    output: 'GeoJSON / CSV anomaly manifests',
+    stack: 'pandas · NumPy · GeoJSON'
+  },
+  {
+    num: '06',
+    short: 'Telemetry',
+    title: 'FastAPI Stream & Map Dashboard',
+    description:
+      'Streams live detections and waterfall frames over WebSockets from FastAPI to a React + Leaflet operational console once the AUV surfaces or docks.',
+    input: 'WebSocket telemetry & GeoJSON logs',
+    output: 'Interactive map markers & review queue',
+    stack: 'FastAPI · WebSockets · React · Leaflet'
+  }
+];
+
+const IMPACT_GROUPS = [
+  {
+    id: 'conservation',
+    label: 'Marine Conservation',
+    icon: Waves,
+    title: 'Marine Conservation & Reef Protection',
+    points: [
+      'Cuts ghost fishing net survey review from days of manual scrolling to automated hours.',
+      'Helps locate derelict gear before it continues entangling marine life.',
+      'Reduces long-term microplastic shedding from degrading synthetic ropes on benthic habitats.'
+    ]
+  },
+  {
+    id: 'ports',
+    label: 'Coast Guards & Ports',
+    icon: ShieldCheck,
+    title: 'Coast Guards, Harbors & Salvage',
+    points: [
+      'Rapid mapping of submerged hazards, debris fields, and unexploded ordnance (UXO).',
+      'Assists navigation channel clearance in busy harbor approaches.',
+      'Supplies pre-verified coordinates so dive teams spend less time searching zero-visibility water.'
+    ]
+  },
+  {
+    id: 'offshore',
+    label: 'Offshore Infrastructure',
+    icon: Zap,
+    title: 'Subsea Cables & Offshore Energy',
+    points: [
+      'Repeatable acoustic inspection along subsea power and telecom corridors.',
+      'Replaces frame-by-frame manual ROV video review with structured anomaly logs.',
+      'Flags anchor-drag scars and nearby obstructions early.'
+    ]
+  },
+  {
+    id: 'auv',
+    label: 'AUV Builders',
+    icon: Compass,
+    title: 'AUV Manufacturers & Research Labs',
+    points: [
+      'Hardware-agnostic edge vision stack packaged via ONNX Runtime and TensorRT.',
+      'Brings autonomous target recognition (ATR) to commercial side-scan payloads under 15W.',
+      'Low barrier to adoption for university oceanography teams and NGOs.'
+    ]
+  }
+];
 
 export default function NemoPage({ onBack, theme, toggleTheme }) {
   const logoUrl = `${import.meta.env.BASE_URL}logo.svg`;
   const [simActive, setSimActive] = useState(true);
   const [pingCount, setPingCount] = useState(1482);
   const [currentRange, setCurrentRange] = useState(18.4);
-  const [viewMode, setViewMode] = useState('detection'); // 'raw', 'clahe', 'detection'
+  const [viewMode, setViewMode] = useState('detection');
+  const [speed, setSpeed] = useState(1);
+  const [gain, setGain] = useState(1.0);
+  const [showShadows, setShowShadows] = useState(true);
+  const [selectedTargetId, setSelectedTargetId] = useState('ghost-net');
+
+  // Interactive Pipeline & Physics Sandbox
+  const [stageIdx, setStageIdx] = useState(0);
+  const [auvAltitude, setAuvAltitude] = useState(6.8);
+  const [slantRange, setSlantRange] = useState(18.4);
+  const [shadowLength, setShadowLength] = useState(3.8);
+  const [activeImpactId, setActiveImpactId] = useState('conservation');
 
   useEffect(() => {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }, []);
 
-  const handlePingUpdate = React.useCallback((p, r) => {
+  const handlePingUpdate = useCallback((p, r) => {
     setPingCount(p);
     setCurrentRange(r);
   }, []);
 
+  const selectedTarget = SONAR_TARGETS.find((t) => t.id === selectedTargetId) || SONAR_TARGETS[0];
+  const currentStage = PIPELINE_STAGES[stageIdx];
+  const activeImpact = IMPACT_GROUPS.find((g) => g.id === activeImpactId) || IMPACT_GROUPS[0];
+
+  // Physics calculations for Stage 04 interactive widget
+  const safeSlant = Math.max(auvAltitude + 0.5, slantRange);
+  const groundRange = Math.sqrt(Math.max(0, safeSlant * safeSlant - auvAltitude * auvAltitude));
+  const estHeight = (shadowLength * auvAltitude) / (safeSlant + shadowLength * 0.35);
+  const passesShadowCheck = estHeight >= 0.35;
+
   return (
     <div className="nemo-page site-shell">
-      <div className="grain" aria-hidden="true" />
-
       {/* Topbar */}
       <header className="nemo-topbar">
-        <a href="#home" className="wordmark" onClick={onBack} aria-label="Back to portfolio">
+        <a
+          href="#home"
+          className="wordmark"
+          onClick={(e) => {
+            e.preventDefault();
+            onBack();
+          }}
+          aria-label="Back to portfolio"
+        >
           <img src={logoUrl} alt="AR" className="site-logo" />
+          <span className="wordmark-text">NEMO Dossier</span>
         </a>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
           {toggleTheme && (
             <button
+              type="button"
               className="theme-toggle"
               onClick={toggleTheme}
               aria-label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
-              title={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
             >
               {theme === 'dark' ? <Sun size={15} /> : <Moon size={15} />}
             </button>
           )}
-
-          <button className="nemo-back-btn" onClick={onBack}>
-            <ArrowLeft size={15} />
-            <span>BACK TO PORTFOLIO</span>
+          <button type="button" className="nemo-back-btn" onClick={onBack}>
+            <ArrowLeft size={14} />
+            <span>PORTFOLIO</span>
           </button>
         </div>
       </header>
 
-      <main className="section-wrap">
-        {/* Project Hero Header */}
+      <main className="container">
+        {/* Hero */}
         <section className="nemo-hero">
           <div className="nemo-kicker-row">
             <div className="sih-badge">
@@ -67,60 +202,55 @@ export default function NemoPage({ onBack, theme, toggleTheme }) {
             </div>
 
             <div className="nemo-badge">
-              <span className="status-dot" />
-              <span>THEME: DISASTER MANAGEMENT</span>
+              <span className="pulse-indicator" />
+              <span>DISASTER MANAGEMENT</span>
             </div>
           </div>
 
           <h1 className="nemo-title">
-            NEMO: <span>Nautical Environment Mapping</span> and Object Detection.
+            NEMO: <span>Nautical Environment Mapping</span> &amp; Object Detection.
           </h1>
 
           <span className="nemo-acronym">
-            AI-Powered Automated Underwater Marine Debris & Anomaly Detection System using Side-Scan Sonar Imagery
+            SIDE-SCAN SONAR EDGE-AI VISION SYSTEM FOR AUTONOMOUS UNDERWATER VEHICLES
           </span>
 
           <p className="nemo-subtitle">
-            An end-to-end edge AI vision system engineered to process raw acoustic waterfall streams
-            from Autonomous Underwater Vehicles (AUVs), replacing slow manual sonar review with real-time,
-            physics-informed debris localization and georeferenced anomaly mapping.
+            An end-to-end acoustic perception pipeline built to process raw .XTF sonar streams
+            onboard AUVs—replacing slow manual waterfall review with real-time, shadow-aware
+            marine debris localization and georeferenced mapping.
           </p>
 
-          {/* KPI Strip */}
           <div className="kpi-strip">
             <div className="kpi-card">
               <span className="kpi-num">~10x</span>
               <span className="kpi-label">SURVEY SPEEDUP</span>
-              <span className="kpi-sub">From ~5 km/hr manual review to 50+ km/hr AI throughput</span>
+              <span className="kpi-sub">Moves from ~5 km/hr manual review toward 50+ km/hr automated screening</span>
             </div>
-
             <div className="kpi-card">
               <span className="kpi-num">50+ FPS</span>
-              <span className="kpi-label">REAL-TIME INFERENCE</span>
-              <span className="kpi-sub">Continuous acoustic stream analysis on NVIDIA Jetson</span>
+              <span className="kpi-label">INFERENCE RATE</span>
+              <span className="kpi-sub">Continuous acoustic stream processing on NVIDIA Jetson</span>
             </div>
-
             <div className="kpi-card">
               <span className="kpi-num">&lt;10 MB</span>
               <span className="kpi-label">MODEL FOOTPRINT</span>
-              <span className="kpi-sub">INT8 quantized weights optimized for edge AUV deployments</span>
+              <span className="kpi-sub">INT8 quantized weights sized for embedded 15W AUV envelopes</span>
             </div>
-
             <div className="kpi-card">
               <span className="kpi-num">60–70%</span>
               <span className="kpi-label">COST REDUCTION</span>
-              <span className="kpi-sub">Cuts vessel-days and manual acoustic analyst labor</span>
+              <span className="kpi-sub">Cuts vessel-days and manual post-mission acoustic analyst hours</span>
             </div>
           </div>
 
-          {/* Technical Specs Bar */}
           <div className="nemo-specs-grid">
             <div className="nemo-spec-item">
-              <span className="nemo-spec-label">EDGE PLATFORM</span>
+              <span className="nemo-spec-label">EDGE HARDWARE</span>
               <span className="nemo-spec-value">NVIDIA Jetson Orin Nano (15W)</span>
             </div>
             <div className="nemo-spec-item">
-              <span className="nemo-spec-label">CORE AI MODELS</span>
+              <span className="nemo-spec-label">CORE MODELS</span>
               <div className="nemo-spec-tags">
                 <span className="nemo-tag">YOLO26n INT8</span>
                 <span className="nemo-tag">Attention U-Net</span>
@@ -128,67 +258,90 @@ export default function NemoPage({ onBack, theme, toggleTheme }) {
               </div>
             </div>
             <div className="nemo-spec-item">
-              <span className="nemo-spec-label">SONAR FORMAT</span>
+              <span className="nemo-spec-label">INPUT FORMAT</span>
               <span className="nemo-spec-value">.XTF (eXtended Triton Format)</span>
             </div>
             <div className="nemo-spec-item">
-              <span className="nemo-spec-label">ACCELERATION</span>
-              <span className="nemo-spec-value">TensorRT & ONNX Runtime</span>
+              <span className="nemo-spec-label">RUNTIME</span>
+              <span className="nemo-spec-value">TensorRT &amp; ONNX Runtime</span>
             </div>
           </div>
         </section>
 
-        {/* Live Acoustic Sonar Simulation Panel */}
-        <section className="nemo-sonar-box" aria-label="Acoustic Sonar Visualizer">
+        {/* Interactive Sonar Simulator */}
+        <section className="nemo-sonar-box" aria-label="Interactive Acoustic Sonar Simulator">
           <div className="sonar-box-head">
             <div className="sonar-box-head-left">
               <div className="sonar-radar-dot" />
-              <span>SSS WATERFALL ACOUSTIC TELEMETRY FEED (SIMULATED .XTF INGESTION)</span>
+              <span>INTERACTIVE SSS WATERFALL LAB (SIMULATED .XTF STREAM)</span>
             </div>
 
-            <div style={{ display: 'flex', alignItems: 'center', gap: '14px', flexWrap: 'wrap' }}>
-              <div className="sonar-view-modes">
-                <button
-                  className={`sonar-mode-btn ${viewMode === 'raw' ? 'active' : ''}`}
-                  onClick={() => setViewMode('raw')}
-                >
-                  RAW XTF
-                </button>
-                <button
-                  className={`sonar-mode-btn ${viewMode === 'clahe' ? 'active' : ''}`}
-                  onClick={() => setViewMode('clahe')}
-                >
-                  CLAHE FILTERED
-                </button>
-                <button
-                  className={`sonar-mode-btn ${viewMode === 'detection' ? 'active' : ''}`}
-                  onClick={() => setViewMode('detection')}
-                >
-                  CASCADED AI (YOLO26n + U-NET)
-                </button>
-              </div>
-
-              <span>PING: #{pingCount}</span>
-
+            <div className="sonar-view-modes">
               <button
-                onClick={() => setSimActive(!simActive)}
-                style={{
-                  background: 'transparent',
-                  border: '1px solid #363d4e',
-                  color: '#9eb4ff',
-                  borderRadius: '4px',
-                  padding: '4px 10px',
-                  cursor: 'pointer',
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: '6px',
-                  fontFamily: 'inherit',
-                  fontSize: '10px'
-                }}
+                type="button"
+                className={`sonar-mode-btn ${viewMode === 'raw' ? 'active' : ''}`}
+                onClick={() => setViewMode('raw')}
+              >
+                RAW .XTF
+              </button>
+              <button
+                type="button"
+                className={`sonar-mode-btn ${viewMode === 'clahe' ? 'active' : ''}`}
+                onClick={() => setViewMode('clahe')}
+              >
+                LEE + CLAHE
+              </button>
+              <button
+                type="button"
+                className={`sonar-mode-btn ${viewMode === 'detection' ? 'active' : ''}`}
+                onClick={() => setViewMode('detection')}
+              >
+                CASCADED AI
+              </button>
+            </div>
+          </div>
+
+          <div className="sonar-controls-bar">
+            <div className="sonar-control-group">
+              <button
+                type="button"
+                className="sonar-mode-btn"
+                onClick={() => setSimActive((v) => !v)}
+                style={{ display: 'inline-flex', alignItems: 'center', gap: '5px' }}
               >
                 {simActive ? <Pause size={11} /> : <Play size={11} />}
                 {simActive ? 'PAUSE' : 'RESUME'}
               </button>
+
+              <button
+                type="button"
+                className={`sonar-mode-btn ${speed === 2 ? 'active' : ''}`}
+                onClick={() => setSpeed((s) => (s === 1 ? 2 : 1))}
+              >
+                SPEED: {speed}X
+              </button>
+
+              <button
+                type="button"
+                className={`sonar-mode-btn ${showShadows ? 'active' : ''}`}
+                onClick={() => setShowShadows((s) => !s)}
+              >
+                SHADOW HUD: {showShadows ? 'ON' : 'OFF'}
+              </button>
+            </div>
+
+            <div className="sonar-control-group">
+              <label htmlFor="sonar-gain">GAIN {gain.toFixed(2)}x</label>
+              <input
+                id="sonar-gain"
+                type="range"
+                min="0.7"
+                max="1.4"
+                step="0.05"
+                value={gain}
+                onChange={(e) => setGain(parseFloat(e.target.value))}
+                className="sonar-range-input"
+              />
             </div>
           </div>
 
@@ -196,386 +349,418 @@ export default function NemoPage({ onBack, theme, toggleTheme }) {
             <SonarWaterfall
               viewMode={viewMode}
               simActive={simActive}
+              speed={speed}
+              gain={gain}
+              showShadows={showShadows}
+              selectedTargetId={selectedTargetId}
+              onSelectTarget={setSelectedTargetId}
               onPingUpdate={handlePingUpdate}
             />
 
-            {/* Telemetry Row */}
+            <div className="sonar-inspector-strip">
+              <div>
+                <div className="sonar-inspector-title">
+                  INSPECTING: {selectedTarget.label} · {selectedTarget.verdict} ({selectedTarget.confidence})
+                </div>
+                <div className="sonar-inspector-note">
+                  {selectedTarget.note} · {selectedTarget.channel} · {selectedTarget.geo}
+                </div>
+              </div>
+
+              <div className="sonar-target-pills">
+                {SONAR_TARGETS.map((t) => (
+                  <button
+                    key={t.id}
+                    type="button"
+                    className={`sonar-target-pill ${selectedTargetId === t.id ? 'active' : ''}`}
+                    onClick={() => setSelectedTargetId(t.id)}
+                  >
+                    {t.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
             <div className="sonar-telemetry-row">
               <div className="telemetry-item">
-                <span>ACOUSTIC FREQUENCY</span>
+                <span>PING COUNTER</span>
+                <strong>#{pingCount}</strong>
+              </div>
+              <div className="telemetry-item">
+                <span>FREQUENCY</span>
                 <strong>455 kHz (High-Res SSS)</strong>
               </div>
               <div className="telemetry-item">
-                <span>SPEED OVER GROUND</span>
-                <strong>3.4 knots (AUV Nominal)</strong>
+                <span>ACTIVE RANGE</span>
+                <strong>{currentRange} m</strong>
               </div>
               <div className="telemetry-item">
-                <span>ALTITUDE (ALT)</span>
-                <strong>6.8 m above seafloor</strong>
+                <span>ALTITUDE</span>
+                <strong>6.8 m off seafloor</strong>
               </div>
               <div className="telemetry-item">
-                <span>SIGNAL-TO-NOISE RATIO</span>
-                <strong>18.2 dB (Lee Filtered)</strong>
-              </div>
-              <div className="telemetry-item">
-                <span>EDGE INFERENCE LATENCY</span>
+                <span>LATENCY</span>
                 <strong>14.2 ms (TensorRT INT8)</strong>
               </div>
               <div className="telemetry-item">
-                <span>POWER DRAW</span>
-                <strong>11.4 W / 15 W Budget</strong>
+                <span>POWER BUDGET</span>
+                <strong>11.4 W / 15 W</strong>
               </div>
             </div>
           </div>
         </section>
 
-        {/* Core Innovations */}
+        {/* 01 / Innovations */}
         <section className="nemo-section">
           <div className="nemo-section-head">
-            <span className="nemo-section-num">01 / INNOVATIONS & UNIQUENESS</span>
-            <h2 className="nemo-section-title">What Sets NEMO Apart</h2>
+            <span className="nemo-section-num">01 / CORE DESIGN DECISIONS</span>
+            <h2 className="nemo-section-title">What Makes the Pipeline Work Underwater</h2>
           </div>
 
-          <div className="innovations-grid">
-            <div className="innovation-card">
-              <span className="innovation-badge">CASCADED AI ARCHITECTURE</span>
-              <h3>Detect → Segment Pipeline</h3>
+          <div className="innovations-ledger">
+            <div className="innovation-cell">
+              <span className="innovation-badge">CASCADED INFERENCE</span>
+              <h3>Detect → Segment Architecture</h3>
               <p>
-                Instead of running a heavy segmentation network on the entire high-resolution sonar swath,
-                NEMO uses a fast, NMS-free <strong>YOLO26n INT8</strong> detector to generate candidate proposals,
-                followed by <strong>Attention U-Net INT8</strong> on cropped regions for pixel-level boundary extraction.
+                Running dense segmentation across full-width sonar swaths wastes compute on empty sand.
+                NEMO uses NMS-free <strong>YOLO26n INT8</strong> to propose bounding regions and dispatches
+                only cropped candidates to <strong>Attention U-Net INT8</strong>.
               </p>
             </div>
 
-            <div className="innovation-card">
-              <span className="innovation-badge">ACOUSTIC PHYSICS MODELING</span>
+            <div className="innovation-cell">
+              <span className="innovation-badge">ACOUSTIC PHYSICS</span>
               <h3>Shadow-as-a-Feature</h3>
               <p>
-                In side-scan sonar, the shadow behind an object contains more geometric fidelity than the highlight itself.
-                NEMO treats acoustic shadows as primary diagnostic signal rather than noise, calculating target height
-                profile from sonar beam geometry to reject non-shadow seabed clutter.
+                Acoustic backscatter highlights vary wildly with material and grazing angle, while the
+                shadow behind an object preserves clean geometry. NEMO uses shadow length and altitude to
+                estimate height and reject flat clutter.
               </p>
             </div>
 
-            <div className="innovation-card">
-              <span className="innovation-badge">GENERATIVE AUGMENTATION</span>
-              <h3>CycleGAN Synthetic Training</h3>
+            <div className="innovation-cell">
+              <span className="innovation-badge">SYNTHETIC DATA</span>
+              <h3>CycleGAN Acoustic Translation</h3>
               <p>
-                To overcome extreme scarcity of annotated underwater sonar datasets, NEMO employs CycleGAN to translate
-                optical debris masks into realistic side-scan sonar acoustic textures with simulated speckle and grazing attenuation.
+                Annotated ghost-net sonar datasets are scarce. CycleGAN translates optical debris masks
+                into realistic side-scan sonar textures complete with speckle noise and range attenuation.
               </p>
             </div>
 
-            <div className="innovation-card">
-              <span className="innovation-badge">EDGE-FIRST DEPLOYMENT</span>
-              <h3>INT8 Quantized &lt;10MB Footprint</h3>
+            <div className="innovation-cell">
+              <span className="innovation-badge">OFFLINE EDGE</span>
+              <h3>INT8 Quantized &lt;10 MB Footprint</h3>
               <p>
-                Export-optimized via TensorRT and ONNX Runtime for deployment on <strong>NVIDIA Jetson Orin Nano</strong>.
-                Runs 100% offline at 50+ FPS with zero internet dependency inside an AUV's 7W–15W power envelope.
+                Compiled with TensorRT and ONNX Runtime for <strong>Jetson Orin Nano</strong> so the
+                entire stack runs offline inside an AUV's 7W–15W power envelope with zero cloud tether.
               </p>
             </div>
           </div>
         </section>
 
-        {/* 6-Stage Technical Pipeline */}
+        {/* 02 / Interactive 6-Stage Pipeline + Shadow Physics Calculator */}
         <section className="nemo-section">
           <div className="nemo-section-head">
-            <span className="nemo-section-num">02 / END-TO-END PIPELINE</span>
-            <h2 className="nemo-section-title">The Complete System Architecture</h2>
+            <span className="nemo-section-num">02 / INTERACTIVE SYSTEM ARCHITECTURE</span>
+            <h2 className="nemo-section-title">Step Through the 6-Stage Pipeline</h2>
           </div>
 
-          <div className="pipeline-grid">
-            <div className="pipeline-card">
-              <span className="pipeline-card-num">STAGE 01</span>
-              <div className="pipeline-card-icon">
-                <Database size={20} />
-              </div>
-              <h3>Data Ingestion & Parsing</h3>
-              <p>
-                Reads raw sonar files in <strong>.XTF (eXtended Triton Format)</strong> and extracts ping-header navigation data
-                (AUV altitude, heading, heave, pitch, and roll) using <code>pyxtf</code>.
-              </p>
-              <span className="pipeline-card-tech">pyxtf · .XTF Metadata Parsing</span>
+          <div className="pipeline-explorer">
+            <div className="pipeline-tabs" role="tablist">
+              {PIPELINE_STAGES.map((st, idx) => (
+                <button
+                  key={st.num}
+                  type="button"
+                  role="tab"
+                  aria-selected={stageIdx === idx}
+                  className={`pipeline-tab ${stageIdx === idx ? 'active' : ''}`}
+                  onClick={() => setStageIdx(idx)}
+                >
+                  <span>STAGE {st.num}</span>
+                  <strong>{st.short}</strong>
+                </button>
+              ))}
             </div>
 
-            <div className="pipeline-card">
-              <span className="pipeline-card-num">STAGE 02</span>
-              <div className="pipeline-card-icon">
-                <Waves size={20} />
+            <div className="pipeline-stage-body" role="tabpanel">
+              <div>
+                <div className="pipeline-stage-kicker">STAGE {currentStage.num} / ARCHITECTURE</div>
+                <h3>{currentStage.title}</h3>
+                <p>{currentStage.description}</p>
+                <span className="nemo-tag">{currentStage.stack}</span>
               </div>
-              <h3>Sonar Pre-Processing</h3>
-              <p>
-                Suppresses coherent multiplicative acoustic speckle using <strong>Lee and Frost spatial filters</strong>.
-                Applies Contrast Limited Adaptive Histogram Equalization (<strong>CLAHE</strong>) across range channels.
-              </p>
-              <span className="pipeline-card-tech">Lee/Frost Denoising · CLAHE</span>
+
+              <div className="pipeline-io-box">
+                <div className="pipeline-io-row">
+                  <span>STAGE INPUT</span>
+                  <strong>{currentStage.input}</strong>
+                </div>
+                <div className="pipeline-io-row">
+                  <span>STAGE OUTPUT</span>
+                  <strong>{currentStage.output}</strong>
+                </div>
+              </div>
             </div>
 
-            <div className="pipeline-card">
-              <span className="pipeline-card-num">STAGE 03</span>
-              <div className="pipeline-card-icon">
-                <Cpu size={20} />
+            <div className="pipeline-nav-footer">
+              <button
+                type="button"
+                className="btn btn-surface"
+                disabled={stageIdx === 0}
+                onClick={() => setStageIdx((i) => Math.max(0, i - 1))}
+                style={{ opacity: stageIdx === 0 ? 0.45 : 1 }}
+              >
+                <ArrowLeft size={14} /> Previous Stage
+              </button>
+              <span className="mono" style={{ fontSize: '11px', color: 'var(--ink-3)' }}>
+                {stageIdx + 1} / {PIPELINE_STAGES.length}
+              </span>
+              <button
+                type="button"
+                className="btn btn-accent"
+                disabled={stageIdx === PIPELINE_STAGES.length - 1}
+                onClick={() => setStageIdx((i) => Math.min(PIPELINE_STAGES.length - 1, i + 1))}
+                style={{ opacity: stageIdx === PIPELINE_STAGES.length - 1 ? 0.45 : 1 }}
+              >
+                Next Stage <ArrowRight size={14} />
+              </button>
+            </div>
+          </div>
+
+          {/* Interactive Stage 04 Slant-Range & Shadow Physics Calculator */}
+          <div className="physics-sandbox" aria-label="Interactive shadow height physics estimator">
+            <div className="physics-slider-group">
+              <div>
+                <span className="nemo-section-num" style={{ marginBottom: '4px' }}>
+                  TRY STAGE 04 PHYSICS · SHADOW HEIGHT ESTIMATOR
+                </span>
+                <p style={{ margin: '0 0 10px', fontSize: '13.5px', color: 'var(--ink-2)' }}>
+                  Adjust sonar geometry parameters to see how NEMO converts acoustic shadow length into target height and filters flat seafloor clutter.
+                </p>
               </div>
-              <h3>Edge AI Processing</h3>
-              <p>
-                Cascaded neural inference: NMS-free <strong>YOLO26n INT8</strong> detects bounding boxes, passing cropped
-                regions to <strong>Attention U-Net INT8</strong> for precise mask extraction on the edge.
-              </p>
-              <span className="pipeline-card-tech">YOLO26n · Attention U-Net · TensorRT</span>
+
+              <div className="physics-slider-row">
+                <label htmlFor="alt-slider">
+                  <span>AUV Altitude (A)</span>
+                  <b>{auvAltitude.toFixed(1)} m</b>
+                </label>
+                <input
+                  id="alt-slider"
+                  type="range"
+                  min="2.0"
+                  max="14.0"
+                  step="0.2"
+                  value={auvAltitude}
+                  onChange={(e) => setAuvAltitude(parseFloat(e.target.value))}
+                />
+              </div>
+
+              <div className="physics-slider-row">
+                <label htmlFor="range-slider">
+                  <span>Slant Range (Rs)</span>
+                  <b>{safeSlant.toFixed(1)} m</b>
+                </label>
+                <input
+                  id="range-slider"
+                  type="range"
+                  min="5.0"
+                  max="35.0"
+                  step="0.2"
+                  value={slantRange}
+                  onChange={(e) => setSlantRange(parseFloat(e.target.value))}
+                />
+              </div>
+
+              <div className="physics-slider-row">
+                <label htmlFor="shadow-slider">
+                  <span>Acoustic Shadow Length (Ls)</span>
+                  <b>{shadowLength.toFixed(1)} m</b>
+                </label>
+                <input
+                  id="shadow-slider"
+                  type="range"
+                  min="0.2"
+                  max="8.0"
+                  step="0.1"
+                  value={shadowLength}
+                  onChange={(e) => setShadowLength(parseFloat(e.target.value))}
+                />
+              </div>
             </div>
 
-            <div className="pipeline-card">
-              <span className="pipeline-card-num">STAGE 04</span>
-              <div className="pipeline-card-icon">
-                <Compass size={20} />
+            <div className="physics-readout-panel">
+              <div className="physics-readout-grid">
+                <div className="physics-metric">
+                  <span>ESTIMATED HEIGHT (H)</span>
+                  <strong>{estHeight.toFixed(2)} m</strong>
+                </div>
+                <div className="physics-metric">
+                  <span>GROUND RANGE (Rg)</span>
+                  <strong>{groundRange.toFixed(2)} m</strong>
+                </div>
               </div>
-              <h3>Post-Processing & Filtering</h3>
-              <p>
-                Corrects slant-range geometric distortions (hypotenuse-to-ground projection).
-                Computes physics-informed confidence scoring from highlight-to-shadow ratios, and georeferences coordinates using <code>pyproj</code>.
-              </p>
-              <span className="pipeline-card-tech">Slant-Range Math · pyproj (WGS84)</span>
-            </div>
-
-            <div className="pipeline-card">
-              <span className="pipeline-card-num">STAGE 05</span>
-              <div className="pipeline-card-icon">
-                <HardDrive size={20} />
+              <div className={`physics-verdict ${passesShadowCheck ? '' : 'rejected'}`}>
+                {passesShadowCheck
+                  ? 'PASSES SHADOW VERIFICATION — Object has vertical relief above seafloor; forwarded to GeoJSON log.'
+                  : 'REJECTED AS FLAT CLUTTER — Negligible shadow height; likely sand ripple or flat rock patch.'}
               </div>
-              <h3>Data Reporting & Integration</h3>
-              <p>
-                Packages georeferenced anomaly locations, physical volume estimates, and confidence scores into structured
-                standardized <strong>JSON and CSV reports</strong> ready for export to GIS systems.
-              </p>
-              <span className="pipeline-card-tech">pandas · NumPy · GeoJSON</span>
-            </div>
-
-            <div className="pipeline-card">
-              <span className="pipeline-card-num">STAGE 06</span>
-              <div className="pipeline-card-icon">
-                <Activity size={20} />
-              </div>
-              <h3>Dashboard & Live Telemetry</h3>
-              <p>
-                Full-stack monitoring interface built with <strong>FastAPI</strong> and <strong>WebSockets</strong> for real-time
-                data streaming, accompanied by an interactive <strong>React.js + Leaflet.js</strong> map dashboard.
-              </p>
-              <span className="pipeline-card-tech">FastAPI · WebSockets · React · Leaflet</span>
             </div>
           </div>
         </section>
 
-        {/* Feasibility & Hardware Matrix */}
+        {/* 03 / Feasibility */}
         <section className="nemo-section">
           <div className="nemo-section-head">
-            <span className="nemo-section-num">03 / FEASIBILITY & DEPLOYMENT</span>
-            <h2 className="nemo-section-title">Unified Feasibility Matrix</h2>
+            <span className="nemo-section-num">03 / FEASIBILITY &amp; DEPLOYMENT</span>
+            <h2 className="nemo-section-title">Hardware &amp; Operational Constraints</h2>
           </div>
 
           <div className="feasibility-grid">
             <div className="feasibility-card">
-              <h3><Zap size={18} color="#3458d4" /> Technical Viability</h3>
+              <h3><Zap size={17} /> Technical Viability</h3>
               <ul className="feasibility-list">
-                <li><CheckCircle2 size={15} /> <strong>Two-Stage AI Pipeline:</strong> Fast candidate filtering ensures zero dropped pings during high-speed survey.</li>
-                <li><CheckCircle2 size={15} /> <strong>Denoising & Contrast:</strong> Proven Lee/Frost filtering retains acoustic shadow edges critical for morphology.</li>
-                <li><CheckCircle2 size={15} /> <strong>NMS-Free YOLO26n:</strong> Eliminates non-maximum suppression latency bottlenecks on edge hardware.</li>
+                <li><CheckCircle2 size={14} /> <strong>Two-Stage Cascade:</strong> Fast proposal filtering prevents dropped pings during survey runs.</li>
+                <li><CheckCircle2 size={14} /> <strong>Edge-Preserving Denoising:</strong> Lee/Frost filters keep crisp shadow edges intact.</li>
+                <li><CheckCircle2 size={14} /> <strong>NMS-Free YOLO26n:</strong> Removes post-processing suppression latency bottlenecks.</li>
               </ul>
             </div>
 
             <div className="feasibility-card">
-              <h3><Cpu size={18} color="#3458d4" /> Hardware Deployment</h3>
+              <h3><Cpu size={17} /> Embedded Compute</h3>
               <ul className="feasibility-list">
-                <li><CheckCircle2 size={15} /> <strong>Low-Power Budget:</strong> 7W – 15W operational envelope matches autonomous AUV battery constraints.</li>
-                <li><CheckCircle2 size={15} /> <strong>40 TOPS Compute:</strong> Powered by NVIDIA Jetson Orin Nano for continuous 50+ FPS video-rate sonar streams.</li>
-                <li><CheckCircle2 size={15} /> <strong>Zero Internet Dependency:</strong> Operates 100% offline underwater without tether or cloud access.</li>
+                <li><CheckCircle2 size={14} /> <strong>7W–15W Budget:</strong> Matches battery limits of compact autonomous vehicles.</li>
+                <li><CheckCircle2 size={14} /> <strong>40 TOPS INT8:</strong> Jetson Orin Nano sustains 50+ FPS waterfall throughput.</li>
+                <li><CheckCircle2 size={14} /> <strong>100% Offline:</strong> Operates untethered underwater without cloud connectivity.</li>
               </ul>
             </div>
 
             <div className="feasibility-card">
-              <h3><Anchor size={18} color="#3458d4" /> Operational Scalability</h3>
+              <h3><Compass size={17} /> Operational Scale</h3>
               <ul className="feasibility-list">
-                <li><CheckCircle2 size={15} /> <strong>100% Autonomous:</strong> Performs real-time anomaly logging directly onboard the underwater vehicle.</li>
-                <li><CheckCircle2 size={15} /> <strong>Multi-AUV Fleets:</strong> Standardized JSON schema allows multi-vehicle swarm survey aggregation.</li>
-                <li><CheckCircle2 size={15} /> <strong>Docking Synchronization:</strong> Automatically offloads mission logs and georeferenced maps upon vessel docking.</li>
+                <li><CheckCircle2 size={14} /> <strong>Onboard Logging:</strong> Flags anomalies during the dive rather than hours later on deck.</li>
+                <li><CheckCircle2 size={14} /> <strong>Unified Schema:</strong> GeoJSON outputs merge cleanly across multi-AUV sweeps.</li>
+                <li><CheckCircle2 size={14} /> <strong>Docking Sync:</strong> Offloads compact reports automatically upon recovery.</li>
               </ul>
             </div>
           </div>
         </section>
 
-        {/* Risks, Challenges & Visual Mitigations */}
+        {/* 04 / Risks & Mitigations */}
         <section className="nemo-section">
           <div className="nemo-section-head">
-            <span className="nemo-section-num">04 / RISKS & MITIGATIONS</span>
-            <h2 className="nemo-section-title">Navigating Real-World Acoustic Challenges</h2>
+            <span className="nemo-section-num">04 / RISKS &amp; MITIGATIONS</span>
+            <h2 className="nemo-section-title">Handling Real-World Acoustic Noise</h2>
           </div>
 
           <div className="mitigation-table">
             <div className="mitigation-row">
-              <div className="mitigation-risk">
-                <AlertCircle size={16} color="#d16a45" />
-                <span>1. Scarce Sonar Data</span>
-              </div>
-              <div className="mitigation-desc">
-                Public annotated side-scan sonar datasets for ghost nets and debris are exceptionally rare.
-              </div>
-              <div className="mitigation-solution">
-                <strong>CycleGAN Generative Modeling:</strong> Translates abundant optical debris masks into synthetic sonar training samples with realistic acoustic noise.
-              </div>
+              <div className="mitigation-risk"><AlertCircle size={15} /> Scarce Sonar Data</div>
+              <div className="mitigation-desc">Annotated side-scan sonar datasets for ghost nets and benthic debris are rare.</div>
+              <div className="mitigation-solution"><strong>CycleGAN Synthesis:</strong> Translates optical masks into realistic sonar training textures.</div>
             </div>
-
             <div className="mitigation-row">
-              <div className="mitigation-risk">
-                <AlertCircle size={16} color="#d16a45" />
-                <span>2. Seafloor Clutter</span>
-              </div>
-              <div className="mitigation-desc">
-                Natural rock piles, sand ripples, and benthic geological features mimic man-made debris signatures.
-              </div>
-              <div className="mitigation-solution">
-                <strong>Acoustic Shadow Verification:</strong> Filters out non-shadow objects by verifying physical highlight-to-shadow geometric proportions based on sonar altitude.
-              </div>
+              <div className="mitigation-risk"><AlertCircle size={15} /> Seafloor Clutter</div>
+              <div className="mitigation-desc">Rock piles and sand ripples mimic debris backscatter highlights.</div>
+              <div className="mitigation-solution"><strong>Shadow Ratio Check:</strong> Verifies physical object relief using sonar altitude geometry.</div>
             </div>
-
             <div className="mitigation-row">
-              <div className="mitigation-risk">
-                <AlertCircle size={16} color="#d16a45" />
-                <span>3. Motion & Severe Blur</span>
-              </div>
-              <div className="mitigation-desc">
-                Ocean swells cause AUV heave, pitch, and roll, introducing heavy motion artifacts across waterfall pings.
-              </div>
-              <div className="mitigation-solution">
-                <strong>Motion Compensation & Windowing:</strong> Fuses ping-header inertial telemetry with overlapping windowing to normalize attitude changes before inference.
-              </div>
+              <div className="mitigation-risk"><AlertCircle size={15} /> Motion &amp; Swell Blur</div>
+              <div className="mitigation-desc">AUV heave, pitch, and roll distort waterfall geometry across pings.</div>
+              <div className="mitigation-solution"><strong>Inertial Compensation:</strong> Fuses .XTF header attitude data with overlapping windowing.</div>
             </div>
-
             <div className="mitigation-row">
-              <div className="mitigation-risk">
-                <AlertCircle size={16} color="#d16a45" />
-                <span>4. Large Files & No GPS</span>
-              </div>
-              <div className="mitigation-desc">
-                500MB+ raw .XTF files and lack of GPS signals underwater create memory and localization bottlenecks.
-              </div>
-              <div className="mitigation-solution">
-                <strong>Async Chunking & Pixel Tracking:</strong> Streams files in lightweight memory chunks while computing relative dead-reckoning pixel offsets.
-              </div>
+              <div className="mitigation-risk"><AlertCircle size={15} /> 500MB+ Files &amp; No GPS</div>
+              <div className="mitigation-desc">Large raw sonar logs and absent underwater GPS strain embedded memory.</div>
+              <div className="mitigation-solution"><strong>Async Chunking:</strong> Streams pings in bounded buffers with dead-reckoning offsets.</div>
             </div>
           </div>
         </section>
 
-        {/* Real-World Impact & Stakeholders */}
+        {/* 05 / Interactive Impact Tabs */}
         <section className="nemo-section">
           <div className="nemo-section-head">
-            <span className="nemo-section-num">05 / IMPACT & BENEFITS</span>
-            <h2 className="nemo-section-title">Who Benefits From NEMO</h2>
+            <span className="nemo-section-num">05 / STAKEHOLDER IMPACT</span>
+            <h2 className="nemo-section-title">Who Uses This System</h2>
           </div>
 
-          <div className="impact-grid">
-            <div className="impact-card">
-              <div className="impact-card-head">
-                <Waves size={20} />
-                <h4>Marine Conservation</h4>
-              </div>
-              <ul>
-                <li>Cuts ghost fishing net survey times from days to hours.</li>
-                <li>Prevents annual deaths of 100,000+ marine mammals entangled in abandoned nets.</li>
-                <li>Halts microplastic shedding from decaying polypropylene ropes on reefs.</li>
-              </ul>
-            </div>
+          <div className="impact-tabs-bar" role="tablist">
+            {IMPACT_GROUPS.map((grp) => {
+              const Icon = grp.icon;
+              return (
+                <button
+                  key={grp.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={activeImpactId === grp.id}
+                  className={`impact-tab-btn ${activeImpactId === grp.id ? 'active' : ''}`}
+                  onClick={() => setActiveImpactId(grp.id)}
+                >
+                  <Icon size={14} />
+                  <span>{grp.label}</span>
+                </button>
+              );
+            })}
+          </div>
 
-            <div className="impact-card">
-              <div className="impact-card-head">
-                <ShieldCheck size={20} />
-                <h4>Coast Guards & Ports</h4>
-              </div>
-              <ul>
-                <li>Rapid mapping of unexploded ordnance (UXO) and submerged hazards.</li>
-                <li>Shipwreck clearance and navigation channel inspection in active harbor approaches.</li>
-                <li>Pre-verified hazard coordinates significantly reduce risk for human dive teams.</li>
-              </ul>
-            </div>
-
-            <div className="impact-card">
-              <div className="impact-card-head">
-                <Zap size={20} />
-                <h4>Offshore Energy & Telecom</h4>
-              </div>
-              <ul>
-                <li>Automated, repeatable inspection for subsea power cables and communication trunks.</li>
-                <li>Replaces tedious manual frame-by-frame ROV video review with automated reports.</li>
-                <li>Prevents costly anchor strikes and dredging damage in utility corridors.</li>
-              </ul>
-            </div>
-
-            <div className="impact-card">
-              <div className="impact-card-head">
-                <Compass size={20} />
-                <h4>AUV Manufacturers</h4>
-              </div>
-              <ul>
-                <li>Plug-and-play, hardware-agnostic edge AI vision stack via ONNX and TensorRT.</li>
-                <li>Adds real-time autonomous target recognition (ATR) to standard commercial sonar equipment.</li>
-                <li>Low barrier to adoption for small research institutions and NGOs.</li>
-              </ul>
-            </div>
+          <div className="impact-detail-panel" role="tabpanel">
+            <h4>{activeImpact.title}</h4>
+            <ul>
+              {activeImpact.points.map((pt) => (
+                <li key={pt}>{pt}</li>
+              ))}
+            </ul>
           </div>
         </section>
 
-        {/* Research Foundations & References */}
+        {/* 06 / Research Literature */}
         <section className="nemo-section">
           <div className="nemo-section-head">
-            <span className="nemo-section-num">06 / RESEARCH FOUNDATIONS</span>
-            <h2 className="nemo-section-title">Academic & Industry Literature</h2>
+            <span className="nemo-section-num">06 / LITERATURE FOUNDATIONS</span>
+            <h2 className="nemo-section-title">Academic &amp; Field References</h2>
           </div>
 
-          <div className="research-grid">
-            <div className="research-card">
+          <div className="research-ledger">
+            <div className="research-row">
               <div className="research-author">Jocher et al. (2026)</div>
-              <div className="research-paper">Ultralytics YOLO26: Unified Real-Time End-to-End Vision Models</div>
-              <div className="research-takeaway">Single-stage, anchor-free, NMS-free architecture enabling high-framerate sonar stream detection on edge chips.</div>
+              <div className="research-paper">Ultralytics YOLO26: Unified Real-Time Vision Models</div>
+              <div className="research-takeaway">Anchor-free, NMS-free single-stage detection enabling fast edge throughput.</div>
             </div>
-
-            <div className="research-card">
+            <div className="research-row">
               <div className="research-author">Oktay et al. (2018)</div>
-              <div className="research-paper">Attention U-Net: Learning Where to Look for the Pancreas</div>
-              <div className="research-takeaway">Soft attention gates suppress noisy benthic clutter, isolating precise acoustic shadow contours for 3D volumetric estimation.</div>
+              <div className="research-paper">Attention U-Net: Learning Where to Look</div>
+              <div className="research-takeaway">Soft attention gates suppress benthic background noise to isolate shadow contours.</div>
             </div>
-
-            <div className="research-card">
-              <div className="research-author">Cui et al. (2025) & Zhou et al. (2024)</div>
-              <div className="research-paper">Small-Object Detection & Multi-Scale Contrast Restoration in SSS</div>
-              <div className="research-takeaway">Demonstrated mathematical enhancement of acoustic signal-to-noise ratio in low-contrast side-scan sonar waterfall imagery.</div>
+            <div className="research-row">
+              <div className="research-author">Cui et al. (2025) &amp; Zhou et al. (2024)</div>
+              <div className="research-paper">Multi-Scale Contrast Restoration in SSS</div>
+              <div className="research-takeaway">Demonstrated signal-to-noise restoration in low-contrast side-scan sonar imagery.</div>
             </div>
-
-            <div className="research-card">
+            <div className="research-row">
               <div className="research-author">Microsoft Research (2025)</div>
-              <div className="research-paper">GhostNetZero: AI for Detecting Ghost Fishing Gear</div>
-              <div className="research-takeaway">Benchmark datasets and evaluation protocols for identifying synthetic derelict gear from benthic sonar backscatter.</div>
+              <div className="research-paper">GhostNetZero: AI for Ghost Fishing Gear</div>
+              <div className="research-takeaway">Evaluation protocols for identifying derelict synthetic gear in benthic sonar.</div>
             </div>
-
-            <div className="research-card">
+            <div className="research-row">
               <div className="research-author">GEOMAR (2021)</div>
-              <div className="research-paper">GHOSTNETBUSTERS: Field Validation of SSS on Benthic Debris</div>
-              <div className="research-takeaway">Real-world operational methodology for validating acoustic detection of marine debris in Baltic Sea sea trials.</div>
+              <div className="research-paper">GHOSTNETBUSTERS: Baltic Sea SSS Trials</div>
+              <div className="research-takeaway">Field validation methodology for acoustic marine debris surveys.</div>
             </div>
           </div>
         </section>
 
-        {/* Project Call to Action & Return */}
+        {/* Footer CTA */}
         <section className="nemo-section" style={{ borderBottom: 'none' }}>
           <div className="nemo-footer-cta">
             <h3>NEMO · Smart India Hackathon 2026</h3>
             <p>
-              Developed by <strong>Team Davy.json</strong> for Problem Statement <strong>SIH26057</strong> (Disaster Management).
-              Built with curiosity, rigorous acoustic physics, and edge-first AI.
+              Built by <strong>Team Davy.json</strong> for Problem Statement <strong>SIH26057</strong> (Disaster Management).
             </p>
             <div className="nemo-cta-btns">
-              <button className="button button-light" onClick={onBack}>
-                <ArrowLeft size={16} /> Return to Portfolio
+              <button type="button" className="btn btn-accent" onClick={onBack}>
+                <ArrowLeft size={15} /> Return to Portfolio
               </button>
-              <a className="button" style={{ border: '1px solid var(--line)', background: '#fbf9f3' }} href="mailto:rajankit.ap@gmail.com">
-                Discuss Project / Collaboration <ArrowUpRight size={15} />
+              <a className="btn btn-surface" href="mailto:rajankit.ap@gmail.com">
+                Discuss Project <ArrowUpRight size={15} />
               </a>
             </div>
           </div>
