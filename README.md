@@ -1,6 +1,6 @@
 # Ankit Raj — Portfolio & NEMO Sonar Lab
 
-Personal portfolio and interactive project dossier for **Ankit Raj** (`aktr.me`), built with React, Vite, HTML5 Canvas, and custom CSS tokens.
+Personal portfolio and interactive project dossier for **Ankit Raj** ([`portfolio.aktr.me`](https://portfolio.aktr.me)), built with React, Vite, HTML5 Canvas, and custom CSS tokens.
 
 ## Features
 
@@ -19,9 +19,7 @@ Personal portfolio and interactive project dossier for **Ankit Raj** (`aktr.me`)
 ## Project Structure
 
 ```text
-├── .github/workflows/deploy.yml   # GitHub Pages CI/CD workflow
 ├── public/
-│   ├── CNAME                      # Custom domain (aktr.me)
 │   └── logo.svg                   # Monogram mark
 ├── src/
 │   ├── main.jsx                   # Portfolio app, CLI, and hash routing (#/project/nemo)
@@ -60,4 +58,7 @@ npm run preview
 
 ## Deployment
 
-Pushes to `main` trigger [`.github/workflows/deploy.yml`](.github/workflows/deploy.yml), which builds `./dist` with Node 24 (`npm ci && npm run build`) and deploys to GitHub Pages with custom domain `aktr.me` (`public/CNAME`).
+Deployed to [`portfolio.aktr.me`](https://portfolio.aktr.me) via **Cloudflare**:
+
+- **Build command:** `npm run build`
+- **Output directory:** `dist`
