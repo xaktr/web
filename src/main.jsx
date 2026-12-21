@@ -19,10 +19,10 @@ const notebookEntries = [
     body: 'Most bugs come from rushing to code before reading the constraints closely. I prefer sketching the problem on paper, checking edge cases first, and building upward from clear fundamentals.'
   },
   {
-    id: 'acoustics',
-    label: '02 · Acoustics',
-    title: 'Reading shadows instead of highlights underwater.',
-    body: 'While building NEMO for SIH 2026, the key insight was that sonar highlights scatter wildly across materials, whereas the acoustic shadow cast behind an object reliably encodes its height and relief.'
+    id: 'curiosity',
+    label: '02 · Curiosity',
+    title: 'Follow a question until it becomes something tangible.',
+    body: 'I learn best when a small "how does this actually work?" turns into a hands-on experiment. Writing code, testing rough prototypes, and fixing what breaks teaches me far more than passive reading.'
   },
   {
     id: 'craft',
@@ -218,7 +218,7 @@ function App() {
     } else if (cmd === 'contact') {
       nextLines.push({ type: 'out', text: 'rajankit.ap@gmail.com  |  github.com/xaktr  |  linkedin.com/in/xaktr' });
     } else if (cmd === 'ls') {
-      nextLines.push({ type: 'out', text: 'about.md   nemo_sih26057/   sketchbook/   toolkit.json' });
+      nextLines.push({ type: 'out', text: 'about.md   nemo_sih26057/   sketchbook/   tech.json' });
     } else {
       nextLines.push({ type: 'accent', text: `Unknown command "${trimmed}". Try "help".` });
     }
@@ -270,7 +270,7 @@ function App() {
         <nav className={`nav-links ${menuOpen ? 'nav-open' : ''}`}>
           <a href="#about" onClick={closeMenu}>About</a>
           <a href="#work" onClick={closeMenu}>Work</a>
-          <a href="#skills" onClick={closeMenu}>Toolkit</a>
+          <a href="#skills" onClick={closeMenu}>Tech</a>
           <a href="#contact" onClick={closeMenu}>Contact</a>
           <a className="nav-cta" href="#contact" onClick={closeMenu}>
             Let's talk <ArrowUpRight size={13} />
@@ -529,10 +529,10 @@ function App() {
           </div>
         </section>
 
-        {/* 03 / TOOLKIT & TERMINAL */}
+        {/* 03 / TECH & TERMINAL */}
         <section className="container section-block" id="skills">
           <div style={{ marginBottom: '42px' }}>
-            <span className="section-label">03 / Toolkit</span>
+            <span className="section-label">03 / Tech</span>
             <h2 className="section-title">What I work with, and a live shell.</h2>
           </div>
 

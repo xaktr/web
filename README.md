@@ -6,8 +6,8 @@ Personal portfolio and interactive project dossier for **Ankit Raj** ([`portfoli
 
 ### Portfolio (`src/main.jsx`, `src/HeroWorkbench.jsx`)
 - **Interactive Hero Field**: Borderless HTML5 `<canvas>` supporting `Waves` and `Lattice` modes that react to cursor movement and emit acoustic ripples on click.
-- **Field Notes & Work Showcase**: Tabbed notes (`Method`, `Acoustics`, `Craft`), a featured **NEMO** card with a live embedded sonar preview and expandable 3-stage architecture drawer, plus an inspection modal for ongoing systems studies.
-- **Interactive Shell & Toolkit**: Clickable skill pills with usage context alongside a working terminal (`help`, `whoami`, `stack`, `nemo`, `theme`, `contact`, `ls`, `clear`) with command history (`↑` / `↓`).
+- **Field Notes & Work Showcase**: Tabbed notes (`Method`, `Curiosity`, `Craft`), a featured **NEMO** card with a live embedded sonar preview and expandable 3-stage architecture drawer, plus an inspection modal for ongoing systems studies.
+- **Interactive Shell & Tech**: Clickable skill pills with usage context alongside a working terminal (`help`, `whoami`, `stack`, `nemo`, `theme`, `contact`, `ls`, `clear`) with command history (`↑` / `↓`).
 - **Light & Dark Themes**: Gallery Alabaster / Signal Vermilion light theme and Carbon / Luminous Vermilion dark theme persisted in `localStorage`.
 
 ### NEMO Dossier (`src/NemoPage.jsx`, `src/SonarWaterfall.jsx`)
