@@ -11,6 +11,9 @@ import SonarWaterfall from './SonarWaterfall';
 
 const logoUrl = `${import.meta.env.BASE_URL}logo.svg`;
 
+const NEMO_HASHES = new Set(['#/nemo', '#/project/nemo', '#nemo']);
+const HOME_HASHES = new Set(['', '#', '#/', '#home', '#about', '#work', '#skills', '#contact']);
+
 const notebookEntries = [
   {
     id: 'method',
@@ -69,7 +72,7 @@ function App() {
 
   const [currentView, setCurrentView] = useState(() => {
     const hash = window.location.hash.toLowerCase();
-    if (hash === '#/nemo' || hash === '#/project/nemo' || hash === '#nemo') {
+    if (NEMO_HASHES.has(hash)) {
       return 'nemo';
     }
     return 'home';
@@ -113,12 +116,15 @@ function App() {
   useEffect(() => {
     const handleHashChange = () => {
       const hash = window.location.hash.toLowerCase();
-      if (hash === '#/nemo' || hash === '#/project/nemo' || hash === '#nemo') {
+      if (NEMO_HASHES.has(hash)) {
         setCurrentView('nemo');
-      } else {
+      } else if (HOME_HASHES.has(hash)) {
         setCurrentView('home');
+      } else {
+        window.location.replace(`${import.meta.env.BASE_URL}404.html${window.location.hash}`);
       }
     };
+    handleHashChange();
     window.addEventListener('hashchange', handleHashChange);
     return () => window.removeEventListener('hashchange', handleHashChange);
   }, []);
