@@ -203,12 +203,10 @@ button {
   height: 100%;
   transform: scaleX(0);
   transform-origin: left center;
-  background: linear-gradient(
-    90deg,
-    var(--accent-soft) 0%,
-    var(--accent) 32%,
-    var(--accent) 100%
-  );
+  background: linear-gradient(90deg,
+      var(--accent-soft) 0%,
+      var(--accent) 32%,
+      var(--accent) 100%);
   will-change: transform;
 }
 
@@ -773,6 +771,7 @@ button {
     opacity: 0;
     transform: translate3d(20px, 0, 0);
   }
+
   to {
     opacity: 1;
     transform: translate3d(0, 0, 0);
@@ -784,6 +783,7 @@ button {
     opacity: 0;
     transform: translate3d(-20px, 0, 0);
   }
+
   to {
     opacity: 1;
     transform: translate3d(0, 0, 0);
@@ -795,6 +795,7 @@ button {
     opacity: 0;
     transform: translate3d(12px, 0, 0);
   }
+
   to {
     opacity: 1;
     transform: translate3d(0, 0, 0);
@@ -806,6 +807,7 @@ button {
     opacity: 0;
     transform: translate3d(-12px, 0, 0);
   }
+
   to {
     opacity: 1;
     transform: translate3d(0, 0, 0);
@@ -1502,6 +1504,42 @@ button {
   color: var(--ink-3);
 }
 
+.footer-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.footer-signature {
+  height: 44px;
+  width: auto;
+  display: block;
+  object-fit: contain;
+  opacity: 0.92;
+  transition: opacity 0.2s cubic-bezier(0.22, 1, 0.36, 1),
+    transform 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.footer-signature:hover {
+  opacity: 1;
+  transform: translateY(-1px);
+}
+
+html[data-theme="dark"] .footer-signature {
+  filter: invert(1) brightness(0.9);
+}
+
+.footer-year {
+  color: var(--ink-3);
+  letter-spacing: 0.04em;
+}
+
+@media (max-width: 680px) {
+  .footer-signature {
+    height: 36px;
+  }
+}
+
 .back-top {
   display: inline-flex;
   align-items: center;
@@ -1558,6 +1596,7 @@ button {
     backdrop-filter: blur(0px);
     -webkit-backdrop-filter: blur(0px);
   }
+
   to {
     background-color: rgba(10, 10, 12, 0.7);
     backdrop-filter: blur(8px);
@@ -1571,6 +1610,7 @@ button {
     backdrop-filter: blur(8px);
     -webkit-backdrop-filter: blur(8px);
   }
+
   to {
     background-color: rgba(10, 10, 12, 0);
     backdrop-filter: blur(0px);
@@ -1583,6 +1623,7 @@ button {
     opacity: 0;
     transform: translate3d(0, 12px, 0) scale(0.96);
   }
+
   to {
     opacity: 1;
     transform: translate3d(0, 0, 0) scale(1);
@@ -1594,6 +1635,7 @@ button {
     opacity: 1;
     transform: translate3d(0, 0, 0) scale(1);
   }
+
   to {
     opacity: 0;
     transform: translate3d(0, 8px, 0) scale(0.97);

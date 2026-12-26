@@ -259,9 +259,9 @@ export default function HeroWorkbench({ theme, mode = 'waves', externalPulseRef 
 
     const io = typeof IntersectionObserver !== 'undefined'
       ? new IntersectionObserver(([entry]) => {
-          isVisible = entry.isIntersecting;
-          syncLoop();
-        })
+        isVisible = entry.isIntersecting;
+        syncLoop();
+      })
       : null;
     if (io) io.observe(canvas);
 

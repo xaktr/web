@@ -73,6 +73,7 @@ function runCircularWipe(event, updateFn, duration = 560) {
 }
 
 const logoUrl = `${import.meta.env.BASE_URL}logo.svg`;
+const signatureUrl = `${import.meta.env.BASE_URL}signature.png`;
 
 const NEMO_HASHES = new Set(['#/nemo', '#/project/nemo', '#nemo']);
 const HOME_HASHES = new Set(['', '#', '#/', '#home', '#about', '#work', '#skills', '#contact']);
@@ -919,7 +920,10 @@ function App() {
             </div>
 
             <footer className="site-footer">
-              <span>ANKIT RAJ · 2027</span>
+              <div className="footer-brand">
+                <img src={signatureUrl} alt="Ankit Raj" className="footer-signature" />
+                <span className="footer-year">· 2027</span>
+              </div>
               <a href="#home" className="back-top">
                 Back to top <ArrowUpRight size={13} />
               </a>
