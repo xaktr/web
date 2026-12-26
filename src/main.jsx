@@ -335,34 +335,36 @@ function App() {
 
             <div className="hero-actions">
               <button type="button" className="btn btn-accent" onClick={openNemo}>
-                Explore NEMO <ArrowUpRight size={15} />
+                Explore NEMO <ArrowUpRight size={15} aria-hidden="true" />
               </button>
               <a className="btn btn-surface" href="#work">
-                Selected Work <ArrowDownRight size={15} />
+                Selected Work <ArrowDownRight size={15} aria-hidden="true" />
               </a>
-              <a className="btn btn-text" href="#about">
-                About &amp; Notes <ArrowRight size={14} />
+              <a className="btn btn-surface" href="#about">
+                About &amp; Notes <ArrowDownRight size={15} aria-hidden="true" />
               </a>
             </div>
-          </div>
 
-          <div className="hero-canvas-controls">
-            <span>Click anywhere to ping</span>
-            <div className="canvas-mode-switch" role="tablist" aria-label="Background field mode">
-              <button
-                type="button"
-                className={`canvas-mode-btn ${heroMode === 'waves' ? 'active' : ''}`}
-                onClick={() => setHeroMode('waves')}
-              >
-                Waves
-              </button>
-              <button
-                type="button"
-                className={`canvas-mode-btn ${heroMode === 'dots' ? 'active' : ''}`}
-                onClick={() => setHeroMode('dots')}
-              >
-                Lattice
-              </button>
+            <div className="hero-canvas-controls">
+              <span className="canvas-ping-hint">Click anywhere on the hero to ping</span>
+              <div className="canvas-mode-switch" role="group" aria-label="Background field mode">
+                <button
+                  type="button"
+                  aria-pressed={heroMode === 'waves'}
+                  className={`canvas-mode-btn ${heroMode === 'waves' ? 'active' : ''}`}
+                  onClick={() => setHeroMode('waves')}
+                >
+                  Waves
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={heroMode === 'dots'}
+                  className={`canvas-mode-btn ${heroMode === 'dots' ? 'active' : ''}`}
+                  onClick={() => setHeroMode('dots')}
+                >
+                  Lattice
+                </button>
+              </div>
             </div>
           </div>
         </section>
@@ -382,20 +384,20 @@ function App() {
 
               <div className="facts-list">
                 <div className="fact-row">
-                  <span>DEGREE</span>
+                  <span>Degree</span>
                   <strong>B.Tech Computer Science (2nd Year)</strong>
                 </div>
                 <div className="fact-row">
-                  <span>CURRENTLY BUILDING</span>
+                  <span>Currently building</span>
                   <strong>NEMO · Underwater Sonar AI (SIH 2026)</strong>
                 </div>
                 <div className="fact-row">
-                  <span>APPROACH</span>
+                  <span>Approach</span>
                   <strong>Observe first, test assumptions, refine</strong>
                 </div>
                 <div className="fact-row">
-                  <span>OFF-SCREEN</span>
-                  <strong>Music, Games </strong>
+                  <span>Off-screen</span>
+                  <strong>Music, Games</strong>
                 </div>
               </div>
             </div>
@@ -465,21 +467,22 @@ function App() {
                     <button
                       type="button"
                       className="btn btn-surface"
+                      aria-expanded={nemoPeekOpen}
+                      aria-controls="nemo-arch-drawer"
                       onClick={() => setNemoPeekOpen((v) => !v)}
                     >
-                      {nemoPeekOpen ? 'Hide Architecture' : 'Architecture'}
-                      {nemoPeekOpen ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
+                      {nemoPeekOpen ? 'Hide Architecture' : 'Show Architecture'}
+                      {nemoPeekOpen ? <ChevronUp size={15} aria-hidden="true" /> : <ChevronDown size={15} aria-hidden="true" />}
                     </button>
                   </div>
                 </div>
 
-                <div
+                <a
+                  href="#/project/nemo"
                   className="nemo-preview-pane"
-                  onClick={openNemo}
-                  role="button"
-                  tabIndex={0}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' || e.key === ' ') openNemo();
+                  onClick={(e) => {
+                    e.preventDefault();
+                    openNemo();
                   }}
                   aria-label="Open interactive NEMO sonar lab"
                 >
@@ -487,16 +490,21 @@ function App() {
                     <span className="preview-pane-live">● LIVE ACOUSTIC PREVIEW</span>
                     <span>455 kHz · INT8</span>
                   </div>
-                  <SonarWaterfall viewMode="detection" simActive={true} speed={1} gain={1} showShadows={true} heightPx={235} />
-                  <div className="preview-pane-caption">
-                    <span>Click to open interactive controls &amp; shadow calculator</span>
-                    <ArrowUpRight size={14} />
+                  <div className="preview-stage">
+                    <SonarWaterfall viewMode="detection" simActive={true} speed={1} gain={1} showShadows={true} heightPx={235} />
+                    <span className="preview-overlay-icon" aria-hidden="true">
+                      <ArrowUpRight size={18} />
+                    </span>
                   </div>
-                </div>
+                  <div className="preview-pane-caption">
+                    <span>Interactive controls &amp; shadow calculator</span>
+                    <ArrowUpRight size={14} aria-hidden="true" />
+                  </div>
+                </a>
               </div>
 
               {nemoPeekOpen && (
-                <div className="arch-drawer">
+                <div className="arch-drawer" id="nemo-arch-drawer">
                   <div className="arch-col">
                     <span>STAGE 01–02</span>
                     <strong>.XTF Ingest &amp; Lee/CLAHE</strong>
@@ -516,22 +524,22 @@ function App() {
               )}
             </article>
 
-            <button
-              type="button"
-              className="sketch-trigger"
-              onClick={() => setActiveProject(sketchbookProject)}
-            >
+            <article className="sketch-card">
               <div className="sketch-trigger-left">
                 <span className="sketch-index">02</span>
                 <div>
                   <strong>Ongoing Experiments &amp; Systems Studies</strong>
-                  <span>C / C++ data structures, HTML5 canvas physics, and small tooling experiments</span>
+                  <span className="sketch-subtitle">C / C++ data structures, HTML5 canvas physics, and small tooling experiments</span>
                 </div>
               </div>
-              <span className="sketch-cta">
-                View notes <ArrowUpRight size={15} />
-              </span>
-            </button>
+              <button
+                type="button"
+                className="btn btn-surface"
+                onClick={() => setActiveProject(sketchbookProject)}
+              >
+                View notes <ArrowUpRight size={15} aria-hidden="true" />
+              </button>
+            </article>
           </div>
         </section>
 
@@ -643,14 +651,14 @@ function App() {
                   type="button"
                   className="email-pill-btn"
                   onClick={copyEmail}
-                  aria-label="Copy email address rajankit.ap@gmail.com"
+                  aria-label={emailCopied ? 'Email address copied' : 'Copy email address rajankit.ap@gmail.com'}
                 >
                   <span>rajankit.ap@gmail.com</span>
-                  <span className="copy-badge">
+                  <span className="copy-badge" aria-live="polite">
                     {emailCopied ? (
-                      <>Copied <Check size={13} /></>
+                      <>Copied <Check size={13} aria-hidden="true" /></>
                     ) : (
-                      <>Copy <Copy size={13} /></>
+                      <>Copy <Copy size={13} aria-hidden="true" /></>
                     )}
                   </span>
                 </button>
