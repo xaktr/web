@@ -7,6 +7,7 @@ import {
 import './nemo.css';
 import SonarWaterfall, { SONAR_TARGETS } from './SonarWaterfall';
 import ThemeToggle from './ThemeToggle';
+import ScrollProgress from './ScrollProgress';
 
 const PIPELINE_STAGES = [
   {
@@ -131,6 +132,14 @@ export default function NemoPage({ onBack, theme, toggleTheme }) {
 
   // Interactive Pipeline & Physics Sandbox
   const [stageIdx, setStageIdx] = useState(0);
+  const [stageDir, setStageDir] = useState('next');
+
+  const goToStage = (nextIdx) => {
+    const clamped = Math.max(0, Math.min(PIPELINE_STAGES.length - 1, nextIdx));
+    if (clamped === stageIdx) return;
+    setStageDir(clamped > stageIdx ? 'next' : 'prev');
+    setStageIdx(clamped);
+  };
   const [auvAltitude, setAuvAltitude] = useState(6.8);
   const [slantRange, setSlantRange] = useState(18.4);
   const [shadowLength, setShadowLength] = useState(3.8);
@@ -175,6 +184,7 @@ export default function NemoPage({ onBack, theme, toggleTheme }) {
             <span>PORTFOLIO</span>
           </button>
         </div>
+        <ScrollProgress />
       </header>
 
       <main className="container">
@@ -455,6 +465,11 @@ export default function NemoPage({ onBack, theme, toggleTheme }) {
 
           <div className="pipeline-explorer">
             <div className="pipeline-tabs" role="tablist">
+              <span
+                className="pipeline-tab-indicator"
+                style={{ transform: `translate3d(${stageIdx * 100}%, 0, 0)` }}
+                aria-hidden="true"
+              />
               {PIPELINE_STAGES.map((st, idx) => (
                 <button
                   key={st.num}
@@ -462,7 +477,7 @@ export default function NemoPage({ onBack, theme, toggleTheme }) {
                   role="tab"
                   aria-selected={stageIdx === idx}
                   className={`pipeline-tab ${stageIdx === idx ? 'active' : ''}`}
-                  onClick={() => setStageIdx(idx)}
+                  onClick={() => goToStage(idx)}
                 >
                   <span>STAGE {st.num}</span>
                   <strong>{st.short}</strong>
@@ -470,32 +485,43 @@ export default function NemoPage({ onBack, theme, toggleTheme }) {
               ))}
             </div>
 
-            <div className="pipeline-stage-body" role="tabpanel">
-              <div>
-                <div className="pipeline-stage-kicker">STAGE {currentStage.num} / ARCHITECTURE</div>
-                <h3>{currentStage.title}</h3>
-                <p>{currentStage.description}</p>
-                <span className="nemo-tag">{currentStage.stack}</span>
-              </div>
-
-              <div className="pipeline-io-box">
-                <div className="pipeline-io-row">
-                  <span>STAGE INPUT</span>
-                  <strong>{currentStage.input}</strong>
+            <div className="pipeline-stage-viewport">
+              <div
+                key={stageIdx}
+                className={`pipeline-stage-body is-${stageDir}`}
+                role="tabpanel"
+              >
+                <div>
+                  <div className="pipeline-stage-kicker">STAGE {currentStage.num} / ARCHITECTURE</div>
+                  <h3>{currentStage.title}</h3>
+                  <p>{currentStage.description}</p>
+                  <span className="nemo-tag">{currentStage.stack}</span>
                 </div>
-                <div className="pipeline-io-row">
-                  <span>STAGE OUTPUT</span>
-                  <strong>{currentStage.output}</strong>
+
+                <div className="pipeline-io-box">
+                  <div className="pipeline-io-row">
+                    <span>STAGE INPUT</span>
+                    <strong>{currentStage.input}</strong>
+                  </div>
+                  <div className="pipeline-io-row">
+                    <span>STAGE OUTPUT</span>
+                    <strong>{currentStage.output}</strong>
+                  </div>
                 </div>
               </div>
             </div>
 
             <div className="pipeline-nav-footer">
+              <span
+                className="pipeline-footer-progress"
+                style={{ transform: `scaleX(${(stageIdx + 1) / PIPELINE_STAGES.length})` }}
+                aria-hidden="true"
+              />
               <button
                 type="button"
                 className="btn btn-surface"
                 disabled={stageIdx === 0}
-                onClick={() => setStageIdx((i) => Math.max(0, i - 1))}
+                onClick={() => goToStage(stageIdx - 1)}
                 style={{ opacity: stageIdx === 0 ? 0.45 : 1 }}
               >
                 <ArrowLeft size={14} /> Previous Stage
@@ -507,7 +533,7 @@ export default function NemoPage({ onBack, theme, toggleTheme }) {
                 type="button"
                 className="btn btn-accent"
                 disabled={stageIdx === PIPELINE_STAGES.length - 1}
-                onClick={() => setStageIdx((i) => Math.min(PIPELINE_STAGES.length - 1, i + 1))}
+                onClick={() => goToStage(stageIdx + 1)}
                 style={{ opacity: stageIdx === PIPELINE_STAGES.length - 1 ? 0.45 : 1 }}
               >
                 Next Stage <ArrowRight size={14} />

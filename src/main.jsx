@@ -3,13 +3,14 @@ import { createRoot } from 'react-dom/client';
 import { flushSync } from 'react-dom';
 import {
   ArrowDownRight, ArrowUpRight, ArrowRight, Github, Linkedin, Mail,
-  Menu, X, ExternalLink, Copy, Check, ChevronDown, ChevronUp, Terminal
+  Menu, X, ExternalLink, Copy, Check, ChevronDown, Terminal
 } from 'lucide-react';
 import './styles.css';
 import NemoPage from './NemoPage';
 import HeroWorkbench from './HeroWorkbench';
 import SonarWaterfall from './SonarWaterfall';
 import ThemeToggle from './ThemeToggle';
+import ScrollProgress from './ScrollProgress';
 
 let activeWipes = 0;
 
@@ -61,7 +62,7 @@ function runCircularWipe(event, updateFn, duration = 560) {
         }
       );
     })
-    .catch(() => {});
+    .catch(() => { });
 
   transition.finished.finally(() => {
     activeWipes = Math.max(0, activeWipes - 1);
@@ -207,23 +208,31 @@ function App() {
   };
 
   const [activeProject, setActiveProject] = useState(null);
+  const [modalClosing, setModalClosing] = useState(false);
+  const modalCloseTimerRef = useRef(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const [scrolled, setScrolled] = useState(false);
-  const [scrollProgress, setScrollProgress] = useState(0);
   const [clock, setClock] = useState(new Date());
 
   const [heroMode, setHeroMode] = useState('waves');
   const heroPulseRef = useRef(null);
 
   const [activeNoteId, setActiveNoteId] = useState('method');
+  const [noteDir, setNoteDir] = useState('next');
+
+  const selectNote = (nextId) => {
+    if (nextId === activeNoteId) return;
+    const prevIdx = notebookEntries.findIndex((n) => n.id === activeNoteId);
+    const nextIdx = notebookEntries.findIndex((n) => n.id === nextId);
+    setNoteDir(nextIdx >= prevIdx ? 'next' : 'prev');
+    setActiveNoteId(nextId);
+  };
   const [nemoPeekOpen, setNemoPeekOpen] = useState(false);
   const [selectedSkill, setSelectedSkill] = useState('Python');
   const [emailCopied, setEmailCopied] = useState(false);
 
   const [cliInput, setCliInput] = useState('');
-  const [cliHistory, setCliHistory] = useState([
-    { type: 'out', text: 'ankit-shell ready. Type "help" or click a command above.' }
-  ]);
+  const [cliHistory, setCliHistory] = useState([]);
   const [cmdHistory, setCmdHistory] = useState([]);
   const [cmdIdx, setCmdIdx] = useState(-1);
   const cliBodyRef = useRef(null);
@@ -294,10 +303,7 @@ function App() {
 
   useEffect(() => {
     const onScroll = () => {
-      const y = window.scrollY;
-      setScrolled(y > 20);
-      const max = document.documentElement.scrollHeight - window.innerHeight;
-      setScrollProgress(max > 0 ? Math.min(100, (y / max) * 100) : 0);
+      setScrolled(window.scrollY > 20);
     };
     onScroll();
     window.addEventListener('scroll', onScroll, { passive: true });
@@ -307,6 +313,46 @@ function App() {
       clearInterval(timer);
     };
   }, [currentView]);
+
+  const openProjectModal = (project) => {
+    if (modalCloseTimerRef.current) {
+      clearTimeout(modalCloseTimerRef.current);
+      modalCloseTimerRef.current = null;
+    }
+    setModalClosing(false);
+    setActiveProject(project);
+  };
+
+  const closeProjectModal = () => {
+    if (!activeProject || modalClosing) return;
+    const reduceMotion =
+      window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (reduceMotion) {
+      setActiveProject(null);
+      return;
+    }
+    setModalClosing(true);
+    modalCloseTimerRef.current = setTimeout(() => {
+      setActiveProject(null);
+      setModalClosing(false);
+      modalCloseTimerRef.current = null;
+    }, 190);
+  };
+
+  useEffect(() => {
+    if (!activeProject) return undefined;
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') closeProjectModal();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [activeProject, modalClosing]);
+
+  useEffect(() => {
+    return () => {
+      if (modalCloseTimerRef.current) clearTimeout(modalCloseTimerRef.current);
+    };
+  }, []);
 
   useEffect(() => {
     document.body.style.overflow = activeProject !== null || menuOpen ? 'hidden' : '';
@@ -364,7 +410,7 @@ function App() {
   };
 
   const handleHeroClick = (e) => {
-    if (e.target.closest('a, button')) return;
+    if (e.target.closest('a, button, .canvas-mode-switch')) return;
     const rect = e.currentTarget.getBoundingClientRect();
     const nx = (e.clientX - rect.left) / rect.width;
     const ny = (e.clientY - rect.top) / rect.height;
@@ -384,24 +430,33 @@ function App() {
     }
 
     if (cmd === 'help') {
-      nextLines.push({ type: 'out', text: 'Commands: whoami | stack | nemo | contact | theme | ls | clear' });
+      nextLines.push({ type: 'out', text: 'Commands: whoami | stack | projects | nemo | github | linkedin | contact | theme | clear' });
     } else if (cmd === 'whoami') {
-      nextLines.push({ type: 'out', text: 'Ankit Raj — 2nd-year CSE undergrad exploring systems, computer vision & clean UI.' });
+      nextLines.push({ type: 'out', text: 'Ankit Raj — 2nd-year B.Tech CSE undergrad building systems, computer vision & web UI.' });
     } else if (cmd === 'stack' || cmd === 'skills') {
-      nextLines.push({ type: 'out', text: 'C, C++, Python, JavaScript, React, HTML/CSS, Git, Edge CV (YOLO26n / U-Net)' });
+      nextLines.push({ type: 'out', text: 'C, C++, Python, JavaScript, React, HTML & CSS, Git & GitHub, AI & ML (YOLO26n / Attention U-Net)' });
+    } else if (cmd === 'projects') {
+      nextLines.push(
+        { type: 'out', text: '01  NEMO — Underwater Sonar AI (SIH26057 · Team Davy.json)' },
+        { type: 'out', text: '02  Ongoing Experiments & Systems Studies (C/C++, Canvas, Python, React)' }
+      );
     } else if (cmd === 'nemo') {
       nextLines.push({ type: 'accent', text: 'Opening NEMO Interactive Sonar Lab (#/project/nemo)...' });
       setTimeout(() => openNemo(), 280);
+    } else if (cmd === 'github') {
+      window.open('https://github.com/xaktr', '_blank', 'noopener,noreferrer');
+      nextLines.push({ type: 'accent', text: 'Opening github.com/xaktr' });
+    } else if (cmd === 'linkedin') {
+      window.open('https://www.linkedin.com/in/xaktr/', '_blank', 'noopener,noreferrer');
+      nextLines.push({ type: 'accent', text: 'Opening linkedin.com/in/xaktr' });
     } else if (cmd === 'theme') {
       const next = theme === 'dark' ? 'light' : 'dark';
       toggleTheme();
       nextLines.push({ type: 'accent', text: `Theme set to ${next}.` });
     } else if (cmd === 'contact') {
       nextLines.push({ type: 'out', text: 'rajankit.ap@gmail.com  |  github.com/xaktr  |  linkedin.com/in/xaktr' });
-    } else if (cmd === 'ls') {
-      nextLines.push({ type: 'out', text: 'about.md   nemo_sih26057/   sketchbook/   tech.json' });
     } else {
-      nextLines.push({ type: 'accent', text: `Unknown command "${trimmed}". Try "help".` });
+      nextLines.push({ type: 'accent', text: `Command not found: "${trimmed}". Run "help" for available commands.` });
     }
 
     setCliHistory((prev) => [...prev, ...nextLines]);
@@ -471,7 +526,7 @@ function App() {
           </button>
         </div>
 
-        <div className="scroll-progress" style={{ width: `${scrollProgress}%` }} aria-hidden="true" />
+        <ScrollProgress />
       </header>
 
       <main>
@@ -509,6 +564,10 @@ function App() {
             <div className="hero-canvas-controls">
               <span className="canvas-ping-hint">Click anywhere on the hero to ping</span>
               <div className="canvas-mode-switch" role="group" aria-label="Background field mode">
+                <span
+                  className={`canvas-mode-thumb ${heroMode === 'dots' ? 'is-dots' : ''}`}
+                  aria-hidden="true"
+                />
                 <button
                   type="button"
                   aria-pressed={heroMode === 'waves'}
@@ -572,14 +631,22 @@ function App() {
                     role="tab"
                     aria-selected={activeNoteId === entry.id}
                     className={`notes-tab ${activeNoteId === entry.id ? 'active' : ''}`}
-                    onClick={() => setActiveNoteId(entry.id)}
+                    onClick={() => selectNote(entry.id)}
                   >
                     {entry.label}
                   </button>
                 ))}
               </div>
-              <h3>{activeNote.title}</h3>
-              <p>{activeNote.body}</p>
+              <div className="notes-viewport">
+                <div
+                  key={activeNote.id}
+                  className={`notes-panel is-${noteDir}`}
+                  role="tabpanel"
+                >
+                  <h3>{activeNote.title}</h3>
+                  <p>{activeNote.body}</p>
+                </div>
+              </div>
             </div>
           </div>
         </section>
@@ -633,7 +700,11 @@ function App() {
                       onClick={() => setNemoPeekOpen((v) => !v)}
                     >
                       {nemoPeekOpen ? 'Hide Architecture' : 'Show Architecture'}
-                      {nemoPeekOpen ? <ChevronUp size={15} aria-hidden="true" /> : <ChevronDown size={15} aria-hidden="true" />}
+                      <ChevronDown
+                        size={15}
+                        aria-hidden="true"
+                        className={`arch-chevron ${nemoPeekOpen ? 'is-open' : ''}`}
+                      />
                     </button>
                   </div>
                 </div>
@@ -664,25 +735,31 @@ function App() {
                 </a>
               </div>
 
-              {nemoPeekOpen && (
-                <div className="arch-drawer" id="nemo-arch-drawer">
-                  <div className="arch-col">
-                    <span>STAGE 01–02</span>
-                    <strong>.XTF Ingest &amp; Lee/CLAHE</strong>
-                    <p>Parses binary sonar pings via pyxtf and suppresses multiplicative speckle while keeping shadow edges crisp.</p>
-                  </div>
-                  <div className="arch-col">
-                    <span>STAGE 03</span>
-                    <strong>Cascaded INT8 Inference</strong>
-                    <p>NMS-free YOLO26n proposes targets; Attention U-Net extracts masks under 15W on NVIDIA Jetson.</p>
-                  </div>
-                  <div className="arch-col">
-                    <span>STAGE 04–06</span>
-                    <strong>Shadow Physics &amp; Telemetry</strong>
-                    <p>Computes height from shadow geometry to reject flat clutter and streams alerts via FastAPI.</p>
+              <div
+                className={`arch-collapse ${nemoPeekOpen ? 'is-open' : ''}`}
+                id="nemo-arch-drawer"
+                aria-hidden={!nemoPeekOpen}
+              >
+                <div className="arch-collapse-inner">
+                  <div className="arch-drawer">
+                    <div className="arch-col">
+                      <span>STAGE 01–02</span>
+                      <strong>.XTF Ingest &amp; Lee/CLAHE</strong>
+                      <p>Parses binary sonar pings via pyxtf and suppresses multiplicative speckle while keeping shadow edges crisp.</p>
+                    </div>
+                    <div className="arch-col">
+                      <span>STAGE 03</span>
+                      <strong>Cascaded INT8 Inference</strong>
+                      <p>NMS-free YOLO26n proposes targets; Attention U-Net extracts masks under 15W on NVIDIA Jetson.</p>
+                    </div>
+                    <div className="arch-col">
+                      <span>STAGE 04–06</span>
+                      <strong>Shadow Physics &amp; Telemetry</strong>
+                      <p>Computes height from shadow geometry to reject flat clutter and streams alerts via FastAPI.</p>
+                    </div>
                   </div>
                 </div>
-              )}
+              </div>
             </article>
 
             <article className="sketch-card">
@@ -696,7 +773,7 @@ function App() {
               <button
                 type="button"
                 className="btn btn-surface"
-                onClick={() => setActiveProject(sketchbookProject)}
+                onClick={() => openProjectModal(sketchbookProject)}
               >
                 View notes <ArrowUpRight size={15} aria-hidden="true" />
               </button>
@@ -749,16 +826,19 @@ function App() {
               </div>
 
               <div className="terminal-chips">
-                {['help', 'whoami', 'stack', 'nemo', 'theme', 'clear'].map((cmd) => (
-                  <button
-                    key={cmd}
-                    type="button"
-                    className="t-chip"
-                    onClick={() => runCliCommand(cmd)}
-                  >
-                    {cmd}
-                  </button>
-                ))}
+
+                {
+                  ['help', 'whoami', 'stack', 'projects', 'nemo', 'contact', 'theme', 'clear'].map((cmd) => (
+                    <button
+                      key={cmd}
+                      type="button"
+                      className="t-chip"
+                      onClick={() => runCliCommand(cmd)}
+                    >
+                      {cmd}
+                    </button>
+                  ))
+                }
               </div>
 
               <div className="terminal-output-area" ref={cliBodyRef}>
@@ -839,7 +919,7 @@ function App() {
             </div>
 
             <footer className="site-footer">
-              <span>ANKIT RAJ · 2026</span>
+              <span>ANKIT RAJ · 2027</span>
               <a href="#home" className="back-top">
                 Back to top <ArrowUpRight size={13} />
               </a>
@@ -850,10 +930,10 @@ function App() {
 
       {activeProject && (
         <div
-          className="modal-backdrop"
+          className={`modal-backdrop ${modalClosing ? 'is-closing' : ''}`}
           role="presentation"
           onMouseDown={(e) => {
-            if (e.target === e.currentTarget) setActiveProject(null);
+            if (e.target === e.currentTarget) closeProjectModal();
           }}
         >
           <section className="project-modal" role="dialog" aria-modal="true" aria-labelledby="modal-title">
@@ -862,7 +942,7 @@ function App() {
               <button
                 type="button"
                 className="modal-close"
-                onClick={() => setActiveProject(null)}
+                onClick={closeProjectModal}
                 aria-label="Close project details"
               >
                 <X size={16} />
@@ -878,7 +958,7 @@ function App() {
                 </span>
               ))}
             </div>
-            <button type="button" className="btn btn-accent" onClick={() => setActiveProject(null)}>
+            <button type="button" className="btn btn-accent" onClick={closeProjectModal}>
               Done <ArrowRight size={14} />
             </button>
           </section>

@@ -19,6 +19,7 @@
   position: sticky;
   top: 0;
   z-index: 40;
+  contain: layout style;
   background: var(--topbar-bg);
   backdrop-filter: blur(16px);
   border-bottom: 1px solid var(--line);
@@ -263,7 +264,9 @@
   font-family: var(--mono);
   font-size: 10.5px;
   cursor: pointer;
-  transition: all 0.15s ease;
+  transition: background-color 0.18s cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 0.18s cubic-bezier(0.22, 1, 0.36, 1),
+    color 0.18s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .sonar-mode-btn:hover {
@@ -351,7 +354,9 @@
   font-family: var(--mono);
   font-size: 10.5px;
   cursor: pointer;
-  transition: all 0.15s ease;
+  transition: background-color 0.18s cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 0.18s cubic-bezier(0.22, 1, 0.36, 1),
+    color 0.18s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .sonar-target-pill.active {
@@ -465,10 +470,24 @@
 }
 
 .pipeline-tabs {
+  position: relative;
   display: grid;
   grid-template-columns: repeat(6, 1fr);
   border-bottom: 1px solid var(--line);
   background: var(--surface-subtle);
+}
+
+.pipeline-tab-indicator {
+  position: absolute;
+  left: 0;
+  bottom: -1px;
+  width: calc(100% / 6);
+  height: 2px;
+  background: var(--accent);
+  pointer-events: none;
+  transition: transform 0.34s cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: transform;
+  z-index: 2;
 }
 
 .pipeline-tab {
@@ -476,7 +495,7 @@
   text-align: left;
   border-right: 1px solid var(--line);
   cursor: pointer;
-  transition: background-color 0.15s ease;
+  transition: background-color 0.2s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .pipeline-tab:last-child {
@@ -489,6 +508,7 @@
   font-size: 10px;
   color: var(--ink-3);
   margin-bottom: 3px;
+  transition: color 0.2s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .pipeline-tab strong {
@@ -500,11 +520,14 @@
 
 .pipeline-tab.active {
   background: var(--surface);
-  box-shadow: inset 0 -2px 0 var(--accent);
 }
 
 .pipeline-tab.active span {
   color: var(--accent);
+}
+
+.pipeline-stage-viewport {
+  overflow: hidden;
 }
 
 .pipeline-stage-body {
@@ -513,6 +536,66 @@
   grid-template-columns: 1.25fr 0.75fr;
   gap: 28px;
   align-items: start;
+}
+
+.pipeline-stage-body.is-next {
+  animation: pipeline-slide-next 0.34s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.pipeline-stage-body.is-prev {
+  animation: pipeline-slide-prev 0.34s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.pipeline-stage-body.is-next .pipeline-io-box {
+  animation: pipeline-io-next 0.38s cubic-bezier(0.22, 1, 0.36, 1) 0.04s both;
+}
+
+.pipeline-stage-body.is-prev .pipeline-io-box {
+  animation: pipeline-io-prev 0.38s cubic-bezier(0.22, 1, 0.36, 1) 0.04s both;
+}
+
+@keyframes pipeline-slide-next {
+  from {
+    opacity: 0;
+    transform: translate3d(26px, 0, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes pipeline-slide-prev {
+  from {
+    opacity: 0;
+    transform: translate3d(-26px, 0, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes pipeline-io-next {
+  from {
+    opacity: 0;
+    transform: translate3d(18px, 0, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes pipeline-io-prev {
+  from {
+    opacity: 0;
+    transform: translate3d(-18px, 0, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
 }
 
 .pipeline-stage-kicker {
@@ -564,12 +647,26 @@
 }
 
 .pipeline-nav-footer {
+  position: relative;
   display: flex;
   align-items: center;
   justify-content: space-between;
   padding: 14px 30px;
   border-top: 1px solid var(--line);
   background: var(--surface-subtle);
+}
+
+.pipeline-footer-progress {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: -1px;
+  height: 2px;
+  background: var(--accent);
+  transform-origin: left center;
+  transition: transform 0.36s cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: transform;
+  pointer-events: none;
 }
 
 /* Physics Sandbox */
@@ -780,7 +877,9 @@
   font-size: 13px;
   font-weight: 500;
   cursor: pointer;
-  transition: all 0.15s ease;
+  transition: background-color 0.18s cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 0.18s cubic-bezier(0.22, 1, 0.36, 1),
+    color 0.18s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .impact-tab-btn.active {
@@ -877,6 +976,14 @@
 
   .pipeline-tabs {
     grid-template-columns: repeat(3, 1fr);
+  }
+
+  .pipeline-tab-indicator {
+    display: none;
+  }
+
+  .pipeline-tab.active {
+    box-shadow: inset 0 -2px 0 var(--accent);
   }
 
   .innovations-ledger,

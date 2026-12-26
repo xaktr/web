@@ -406,16 +406,54 @@ export default function SonarWaterfall({
       }
     };
 
+    let isVisible = true;
+    let isPageVisible = !document.hidden;
+    let looping = false;
+
     const render = (time) => {
+      if (!isRunning || !looping) return;
       drawFrame(time);
       animRef.current = requestAnimationFrame(render);
     };
 
+    const syncLoop = () => {
+      const shouldRun = isRunning && isVisible && isPageVisible;
+      if (shouldRun && !looping) {
+        looping = true;
+        lastTime = performance.now();
+        animRef.current = requestAnimationFrame(render);
+      } else if (!shouldRun && looping) {
+        looping = false;
+        if (animRef.current) {
+          cancelAnimationFrame(animRef.current);
+          animRef.current = null;
+        }
+      }
+    };
+
+    const io = typeof IntersectionObserver !== 'undefined'
+      ? new IntersectionObserver(([entry]) => {
+          isVisible = entry.isIntersecting;
+          syncLoop();
+        })
+      : null;
+    if (io) io.observe(canvas);
+
+    const onVisibility = () => {
+      isPageVisible = !document.hidden;
+      syncLoop();
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+
+    // Paint frame 0 synchronously for instant View Transition snapshots
     drawFrame(performance.now());
-    animRef.current = requestAnimationFrame(render);
+    syncLoop();
 
     return () => {
       isRunning = false;
+      looping = false;
+      document.removeEventListener('visibilitychange', onVisibility);
+      if (io) io.disconnect();
       if (animRef.current) cancelAnimationFrame(animRef.current);
     };
   }, [viewMode, gain]);

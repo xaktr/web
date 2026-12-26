@@ -9,6 +9,7 @@ export default function HeroWorkbench({ theme, mode = 'waves', externalPulseRef 
   const stateRef = useRef({
     theme,
     mode,
+    modeBlend: mode === 'dots' ? 1 : 0, // 0 = waves, 1 = dots
     pointerX: 0.72,
     pointerY: 0.45,
     smoothX: 0.72,
@@ -47,11 +48,23 @@ export default function HeroWorkbench({ theme, mode = 'waves', externalPulseRef 
     let animId = null;
     let width = 0;
     let height = 0;
+    let cachedRect = null;
+    let lastNow = performance.now();
+    let isVisible = true;
+    let isPageVisible = !document.hidden;
+    let running = false;
+
+    const updateRect = () => {
+      const parent = canvas.parentElement;
+      if (!parent) return;
+      cachedRect = parent.getBoundingClientRect();
+    };
 
     const resize = () => {
       const parent = canvas.parentElement;
       if (!parent) return;
       const rect = parent.getBoundingClientRect();
+      cachedRect = rect;
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
       width = rect.width;
       height = rect.height;
@@ -61,15 +74,14 @@ export default function HeroWorkbench({ theme, mode = 'waves', externalPulseRef 
     };
 
     resize();
-    window.addEventListener('resize', resize);
+    window.addEventListener('resize', resize, { passive: true });
+    window.addEventListener('scroll', updateRect, { passive: true });
 
     const onWindowPointerMove = (e) => {
-      const parent = canvas.parentElement;
-      if (!parent) return;
-      const rect = parent.getBoundingClientRect();
-      if (e.clientY < rect.top || e.clientY > rect.bottom) return;
-      const nx = Math.min(1, Math.max(0, (e.clientX - rect.left) / rect.width));
-      const ny = Math.min(1, Math.max(0, (e.clientY - rect.top) / rect.height));
+      if (!cachedRect) return;
+      if (e.clientY < cachedRect.top || e.clientY > cachedRect.bottom) return;
+      const nx = Math.min(1, Math.max(0, (e.clientX - cachedRect.left) / cachedRect.width));
+      const ny = Math.min(1, Math.max(0, (e.clientY - cachedRect.top) / cachedRect.height));
       stateRef.current.pointerX = nx;
       stateRef.current.pointerY = ny;
     };
@@ -79,9 +91,21 @@ export default function HeroWorkbench({ theme, mode = 'waves', externalPulseRef 
     const drawFrame = (now) => {
       if (!width || !height) return;
 
+      const dt = Math.min(0.05, Math.max(0.001, (now - lastNow) / 1000));
+      lastNow = now;
+      const smoothFactor = 1 - Math.exp(-8 * dt);
+
       const s = stateRef.current;
-      s.smoothX += (s.pointerX - s.smoothX) * 0.08;
-      s.smoothY += (s.pointerY - s.smoothY) * 0.08;
+      s.smoothX += (s.pointerX - s.smoothX) * smoothFactor;
+      s.smoothY += (s.pointerY - s.smoothY) * smoothFactor;
+
+      const targetBlend = s.mode === 'dots' ? 1 : 0;
+      const blendFactor = 1 - Math.exp(-9 * dt);
+      s.modeBlend += (targetBlend - s.modeBlend) * blendFactor;
+      if (Math.abs(targetBlend - s.modeBlend) < 0.002) {
+        s.modeBlend = targetBlend;
+      }
+
       s.ripples = s.ripples.filter((r) => now - r.t < 2400);
 
       const isDark = s.theme === 'dark';
@@ -95,34 +119,41 @@ export default function HeroWorkbench({ theme, mode = 'waves', externalPulseRef 
       const px = s.smoothX * width;
       const py = s.smoothY * height;
       const tSec = now * 0.0007;
+      const wavesAlpha = 1 - s.modeBlend;
+      const dotsAlpha = s.modeBlend;
+      const rippleCount = s.ripples.length;
 
-      if (s.mode === 'waves') {
-        // Flowing bathymetric / acoustic contour lines
+      if (wavesAlpha > 0.005) {
+        // Flowing bathymetric / acoustic contour lines (crossfades smoothly with lattice)
+        ctx.save();
+        ctx.globalAlpha = wavesAlpha;
         const lineCount = 14;
         const startY = height * 0.22;
         const endY = height * 0.92;
         const stepY = (endY - startY) / (lineCount - 1);
+        const driftY = s.modeBlend * -14;
 
         for (let i = 0; i < lineCount; i++) {
-          const baseY = startY + i * stepY;
-          const distRow = Math.abs(py - baseY);
-          const nearPointer = Math.max(0, 1 - distRow / 140);
+          const baseY = startY + i * stepY + driftY;
+          const dy = baseY - py;
+          const dySq = dy * dy;
+          const nearPointer = Math.max(0, 1 - Math.abs(dy) / 140);
 
           ctx.beginPath();
           const segments = 64;
           for (let j = 0; j <= segments; j++) {
             const x = (j / segments) * width;
             const dx = x - px;
-            const dy = baseY - py;
-            const dist = Math.hypot(dx, dy);
-            const pull = Math.exp(-(dist * dist) / 22000) * (py - baseY) * 0.35;
+            const pull = Math.exp(-(dx * dx + dySq) / 22000) * (-dy) * 0.35;
 
             let rippleOffset = 0;
-            for (let k = 0; k < s.ripples.length; k++) {
+            for (let k = 0; k < rippleCount; k++) {
               const rp = s.ripples[k];
               const age = (now - rp.t) / 1000;
-              const rDist = Math.hypot(x - rp.x * width, baseY - rp.y * height);
+              const rx = x - rp.x * width;
+              const ry = baseY - rp.y * height;
               const waveFront = age * 260;
+              const rDist = Math.sqrt(rx * rx + ry * ry);
               const band = Math.abs(rDist - waveFront);
               if (band < 70) {
                 rippleOffset += Math.sin(((rDist - waveFront) / 70) * Math.PI) * 14 * Math.max(0, 1 - age / 2.2);
@@ -142,34 +173,52 @@ export default function HeroWorkbench({ theme, mode = 'waves', externalPulseRef 
           ctx.lineWidth = nearPointer > 0.35 ? 1.25 : 1;
           ctx.stroke();
         }
-      } else {
-        // Minimal dot lattice reacting smoothly to cursor & ripples
+        ctx.restore();
+      }
+
+      if (dotsAlpha > 0.005) {
+        // Batched dot lattice: 2 fill calls per frame, scales & fades in cleanly
         const spacing = 34;
+        const scaleIn = 0.45 + 0.55 * dotsAlpha;
+        const baseDots = new Path2D();
+        const activeDots = new Path2D();
+
         for (let x = spacing * 0.5; x < width; x += spacing) {
+          const dx = x - px;
+          const dxSq = dx * dx;
           for (let y = spacing * 0.5; y < height; y += spacing) {
-            const dist = Math.hypot(x - px, y - py);
-            const proximity = Math.max(0, 1 - dist / 180);
+            const dy = y - py;
+            const distSq = dxSq + dy * dy;
+            const proximity = distSq < 32400 ? Math.max(0, 1 - Math.sqrt(distSq) / 180) : 0;
 
             let wave = 0;
-            for (let k = 0; k < s.ripples.length; k++) {
+            for (let k = 0; k < rippleCount; k++) {
               const rp = s.ripples[k];
               const age = (now - rp.t) / 1000;
-              const rDist = Math.hypot(x - rp.x * width, y - rp.y * height);
+              const rx = x - rp.x * width;
+              const ry = y - rp.y * height;
+              const rDist = Math.sqrt(rx * rx + ry * ry);
               const band = Math.abs(rDist - age * 260);
               if (band < 55) {
                 wave += (1 - band / 55) * Math.max(0, 1 - age / 2.2);
               }
             }
 
-            const r = 1.1 + proximity * 1.8 + wave * 2.6;
-            ctx.beginPath();
-            ctx.arc(x, y, r, 0, Math.PI * 2);
-            ctx.fillStyle = wave > 0.22 || proximity > 0.55 ? accent : dotBase;
-            ctx.globalAlpha = wave > 0.22 || proximity > 0.55 ? 0.75 : 1;
-            ctx.fill();
-            ctx.globalAlpha = 1;
+            const r = (1.1 + proximity * 1.8 + wave * 2.6) * scaleIn;
+            const targetPath = wave > 0.22 || proximity > 0.55 ? activeDots : baseDots;
+            targetPath.moveTo(x + r, y);
+            targetPath.arc(x, y, r, 0, Math.PI * 2);
           }
         }
+
+        ctx.save();
+        ctx.globalAlpha = dotsAlpha;
+        ctx.fillStyle = dotBase;
+        ctx.fill(baseDots);
+        ctx.globalAlpha = dotsAlpha * 0.75;
+        ctx.fillStyle = accent;
+        ctx.fill(activeDots);
+        ctx.restore();
       }
 
       // Draw crisp click ripple rings
@@ -188,16 +237,51 @@ export default function HeroWorkbench({ theme, mode = 'waves', externalPulseRef 
     };
 
     const render = (now) => {
+      if (!running) return;
       drawFrame(now);
       animId = requestAnimationFrame(render);
     };
 
+    const syncLoop = () => {
+      const shouldRun = isVisible && isPageVisible;
+      if (shouldRun && !running) {
+        running = true;
+        lastNow = performance.now();
+        animId = requestAnimationFrame(render);
+      } else if (!shouldRun && running) {
+        running = false;
+        if (animId) {
+          cancelAnimationFrame(animId);
+          animId = null;
+        }
+      }
+    };
+
+    const io = typeof IntersectionObserver !== 'undefined'
+      ? new IntersectionObserver(([entry]) => {
+          isVisible = entry.isIntersecting;
+          syncLoop();
+        })
+      : null;
+    if (io) io.observe(canvas);
+
+    const onVisibility = () => {
+      isPageVisible = !document.hidden;
+      syncLoop();
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+
+    // Paint frame 0 synchronously for instant View Transition snapshots
     drawFrame(performance.now());
-    animId = requestAnimationFrame(render);
+    syncLoop();
 
     return () => {
+      running = false;
       window.removeEventListener('resize', resize);
+      window.removeEventListener('scroll', updateRect);
       window.removeEventListener('mousemove', onWindowPointerMove);
+      document.removeEventListener('visibilitychange', onVisibility);
+      if (io) io.disconnect();
       if (animId) cancelAnimationFrame(animId);
     };
   }, []);
