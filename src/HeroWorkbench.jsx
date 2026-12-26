@@ -76,11 +76,8 @@ export default function HeroWorkbench({ theme, mode = 'waves', externalPulseRef 
 
     window.addEventListener('mousemove', onWindowPointerMove, { passive: true });
 
-    const render = (now) => {
-      if (!width || !height) {
-        animId = requestAnimationFrame(render);
-        return;
-      }
+    const drawFrame = (now) => {
+      if (!width || !height) return;
 
       const s = stateRef.current;
       s.smoothX += (s.pointerX - s.smoothX) * 0.08;
@@ -188,10 +185,14 @@ export default function HeroWorkbench({ theme, mode = 'waves', externalPulseRef 
         ctx.stroke();
         ctx.globalAlpha = 1;
       }
+    };
 
+    const render = (now) => {
+      drawFrame(now);
       animId = requestAnimationFrame(render);
     };
 
+    drawFrame(performance.now());
     animId = requestAnimationFrame(render);
 
     return () => {

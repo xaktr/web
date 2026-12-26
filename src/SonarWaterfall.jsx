@@ -220,7 +220,7 @@ export default function SonarWaterfall({
     let lastTelemetryPush = 0;
     let isRunning = true;
 
-    const render = (time) => {
+    const drawFrame = (time) => {
       if (!isRunning) return;
 
       const dt = Math.min(0.05, (time - lastTime) / 1000);
@@ -404,10 +404,14 @@ export default function SonarWaterfall({
         ctx.lineTo(width, 2);
         ctx.stroke();
       }
+    };
 
+    const render = (time) => {
+      drawFrame(time);
       animRef.current = requestAnimationFrame(render);
     };
 
+    drawFrame(performance.now());
     animRef.current = requestAnimationFrame(render);
 
     return () => {

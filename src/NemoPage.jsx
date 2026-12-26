@@ -1,11 +1,12 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useState } from 'react';
 import {
   ArrowLeft, ArrowRight, ArrowUpRight, Waves, Cpu, Compass,
   ShieldCheck, CheckCircle2, AlertCircle, Play, Pause,
-  Zap, Sun, Moon
+  Zap
 } from 'lucide-react';
 import './nemo.css';
 import SonarWaterfall, { SONAR_TARGETS } from './SonarWaterfall';
+import ThemeToggle from './ThemeToggle';
 
 const PIPELINE_STAGES = [
   {
@@ -135,10 +136,6 @@ export default function NemoPage({ onBack, theme, toggleTheme }) {
   const [shadowLength, setShadowLength] = useState(3.8);
   const [activeImpactId, setActiveImpactId] = useState('conservation');
 
-  useEffect(() => {
-    window.scrollTo({ top: 0, behavior: 'smooth' });
-  }, []);
-
   const handlePingUpdate = useCallback((p, r) => {
     setPingCount(p);
     setCurrentRange(r);
@@ -163,7 +160,7 @@ export default function NemoPage({ onBack, theme, toggleTheme }) {
           className="wordmark"
           onClick={(e) => {
             e.preventDefault();
-            onBack();
+            onBack(e);
           }}
           aria-label="Back to portfolio"
         >
@@ -172,16 +169,7 @@ export default function NemoPage({ onBack, theme, toggleTheme }) {
         </a>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-          {toggleTheme && (
-            <button
-              type="button"
-              className="theme-toggle"
-              onClick={toggleTheme}
-              aria-label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
-            >
-              {theme === 'dark' ? <Sun size={15} /> : <Moon size={15} />}
-            </button>
-          )}
+          {toggleTheme && <ThemeToggle theme={theme} onToggle={toggleTheme} />}
           <button type="button" className="nemo-back-btn" onClick={onBack}>
             <ArrowLeft size={14} />
             <span>PORTFOLIO</span>

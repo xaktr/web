@@ -1,13 +1,75 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
+import { flushSync } from 'react-dom';
 import {
   ArrowDownRight, ArrowUpRight, ArrowRight, Github, Linkedin, Mail,
-  Menu, X, ExternalLink, Sun, Moon, Copy, Check, ChevronDown, ChevronUp, Terminal
+  Menu, X, ExternalLink, Copy, Check, ChevronDown, ChevronUp, Terminal
 } from 'lucide-react';
 import './styles.css';
 import NemoPage from './NemoPage';
 import HeroWorkbench from './HeroWorkbench';
 import SonarWaterfall from './SonarWaterfall';
+import ThemeToggle from './ThemeToggle';
+
+let activeWipes = 0;
+
+function runCircularWipe(event, updateFn, duration = 560) {
+  const reduceMotion =
+    window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  if (!document.startViewTransition || reduceMotion) {
+    updateFn();
+    return;
+  }
+
+  const trigger = event?.currentTarget;
+  let x = window.innerWidth / 2;
+  let y = window.innerHeight / 2;
+  if (trigger && typeof trigger.getBoundingClientRect === 'function') {
+    const rect = trigger.getBoundingClientRect();
+    x = rect.left + rect.width / 2;
+    y = rect.top + rect.height / 2;
+  }
+
+  const maxRadius = Math.hypot(
+    Math.max(x, window.innerWidth - x),
+    Math.max(y, window.innerHeight - y)
+  );
+
+  const root = document.documentElement;
+  activeWipes += 1;
+  root.classList.add('theme-wiping');
+
+  const transition = document.startViewTransition(() => {
+    updateFn();
+  });
+
+  transition.ready
+    .then(() => {
+      root.animate(
+        {
+          clipPath: [
+            `circle(0px at ${x}px ${y}px)`,
+            `circle(${maxRadius}px at ${x}px ${y}px)`
+          ]
+        },
+        {
+          duration,
+          easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
+          fill: 'both',
+          pseudoElement: '::view-transition-new(root)'
+        }
+      );
+    })
+    .catch(() => {});
+
+  transition.finished.finally(() => {
+    activeWipes = Math.max(0, activeWipes - 1);
+    if (activeWipes === 0) {
+      root.classList.remove('theme-wiping');
+    }
+  });
+}
 
 const logoUrl = `${import.meta.env.BASE_URL}logo.svg`;
 
@@ -78,6 +140,72 @@ function App() {
     return 'home';
   });
 
+  const currentViewRef = useRef(currentView);
+  const returnScrollYRef = useRef(null);
+  const returnHashRef = useRef('');
+  useEffect(() => {
+    currentViewRef.current = currentView;
+  }, [currentView]);
+
+  const saveHomeState = () => {
+    const y = window.scrollY;
+    const h = window.location.hash || '';
+    returnScrollYRef.current = y;
+    returnHashRef.current = h;
+    try {
+      sessionStorage.setItem('nemo_return_scroll_y', String(y));
+      sessionStorage.setItem('nemo_return_hash', h);
+    } catch {
+      // ignore storage errors
+    }
+  };
+
+  const readSavedHomeState = () => {
+    let savedY = returnScrollYRef.current;
+    let savedHash = returnHashRef.current;
+    if (savedY === null) {
+      try {
+        const rawY = sessionStorage.getItem('nemo_return_scroll_y');
+        if (rawY !== null) {
+          const parsed = Number(rawY);
+          if (Number.isFinite(parsed)) savedY = parsed;
+        }
+        savedHash = sessionStorage.getItem('nemo_return_hash') || '';
+      } catch {
+        // ignore storage errors
+      }
+    }
+    return { savedY, savedHash };
+  };
+
+  const clearSavedHomeState = () => {
+    returnScrollYRef.current = null;
+    returnHashRef.current = '';
+    try {
+      sessionStorage.removeItem('nemo_return_scroll_y');
+      sessionStorage.removeItem('nemo_return_hash');
+    } catch {
+      // ignore storage errors
+    }
+  };
+
+  const applyHomeScroll = (savedY, targetId) => {
+    // Force layout so the full home document height exists before scrolling
+    void document.body.offsetHeight;
+    if (savedY !== null) {
+      window.scrollTo({ top: savedY, left: 0, behavior: 'instant' });
+      return;
+    }
+    if (targetId) {
+      const el = document.getElementById(targetId);
+      if (el) {
+        el.scrollIntoView({ behavior: 'instant' });
+        return;
+      }
+    }
+    window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
+  };
+
   const [activeProject, setActiveProject] = useState(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const [scrolled, setScrolled] = useState(false);
@@ -109,24 +237,59 @@ function App() {
     }
   }, [theme]);
 
-  const toggleTheme = () => {
-    setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'));
+  const toggleTheme = (e) => {
+    const nextTheme = theme === 'dark' ? 'light' : 'dark';
+    runCircularWipe(e, () => {
+      document.documentElement.setAttribute('data-theme', nextTheme);
+      flushSync(() => {
+        setTheme(nextTheme);
+      });
+    }, 560);
   };
 
   useEffect(() => {
+    if ('scrollRestoration' in window.history) {
+      window.history.scrollRestoration = 'manual';
+    }
+
     const handleHashChange = () => {
       const hash = window.location.hash.toLowerCase();
       if (NEMO_HASHES.has(hash)) {
-        setCurrentView('nemo');
+        if (currentViewRef.current !== 'nemo') {
+          saveHomeState();
+          runCircularWipe(null, () => {
+            flushSync(() => {
+              setCurrentView('nemo');
+            });
+            window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
+          }, 540);
+        }
       } else if (HOME_HASHES.has(hash)) {
-        setCurrentView('home');
+        if (currentViewRef.current !== 'home') {
+          const { savedY } = readSavedHomeState();
+          const targetId = hash.startsWith('#') && hash.length > 1 && hash !== '#/' ? hash.slice(1) : null;
+          flushSync(() => {
+            setCurrentView('home');
+            if (savedY !== null) setScrolled(savedY > 20);
+          });
+          applyHomeScroll(savedY, targetId);
+          if (savedY === null) setScrolled(window.scrollY > 20);
+          clearSavedHomeState();
+        }
       } else {
         window.location.replace(`${import.meta.env.BASE_URL}404.html${window.location.hash}`);
       }
     };
-    handleHashChange();
+    const initialHash = window.location.hash.toLowerCase();
+    if (!NEMO_HASHES.has(initialHash) && !HOME_HASHES.has(initialHash)) {
+      window.location.replace(`${import.meta.env.BASE_URL}404.html${window.location.hash}`);
+    }
     window.addEventListener('hashchange', handleHashChange);
-    return () => window.removeEventListener('hashchange', handleHashChange);
+    window.addEventListener('popstate', handleHashChange);
+    return () => {
+      window.removeEventListener('hashchange', handleHashChange);
+      window.removeEventListener('popstate', handleHashChange);
+    };
   }, []);
 
   useEffect(() => {
@@ -160,22 +323,34 @@ function App() {
 
   const closeMenu = () => setMenuOpen(false);
 
-  const openNemo = () => {
-    window.location.hash = '#/project/nemo';
-    setCurrentView('nemo');
+  const openNemo = (e) => {
+    saveHomeState();
+    runCircularWipe(e, () => {
+      window.history.pushState(null, '', '#/project/nemo');
+      flushSync(() => {
+        setCurrentView('nemo');
+      });
+      window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
+    }, 600);
   };
 
   const goHome = (targetSection = 'work') => {
-    setCurrentView('home');
-    window.location.hash = `#${targetSection}`;
-    setTimeout(() => {
-      const el = document.getElementById(targetSection);
-      if (el) {
-        el.scrollIntoView({ behavior: 'smooth' });
-      } else {
-        window.scrollTo({ top: 0, behavior: 'smooth' });
+    const { savedY, savedHash } = readSavedHomeState();
+    const nextUrl = savedY !== null
+      ? (savedHash || window.location.pathname + window.location.search)
+      : `#${targetSection}`;
+    window.history.pushState(null, '', nextUrl);
+    flushSync(() => {
+      setCurrentView('home');
+      if (savedY !== null) {
+        setScrolled(savedY > 20);
       }
-    }, 50);
+    });
+    applyHomeScroll(savedY, targetSection);
+    if (savedY === null) {
+      setScrolled(window.scrollY > 20);
+    }
+    clearSavedHomeState();
   };
 
   const copyEmail = async () => {
@@ -281,25 +456,11 @@ function App() {
           <a className="nav-cta" href="#contact" onClick={closeMenu}>
             Let's talk <ArrowUpRight size={13} />
           </a>
-          <button
-            type="button"
-            className="theme-toggle"
-            onClick={toggleTheme}
-            aria-label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
-          >
-            {theme === 'dark' ? <Sun size={15} /> : <Moon size={15} />}
-          </button>
+          <ThemeToggle theme={theme} onToggle={toggleTheme} />
         </nav>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-          <button
-            type="button"
-            className="theme-toggle menu-theme-toggle"
-            onClick={toggleTheme}
-            aria-label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
-          >
-            {theme === 'dark' ? <Sun size={15} /> : <Moon size={15} />}
-          </button>
+          <ThemeToggle theme={theme} onToggle={toggleTheme} className="menu-theme-toggle" />
           <button
             type="button"
             className="menu-toggle"
@@ -482,7 +643,7 @@ function App() {
                   className="nemo-preview-pane"
                   onClick={(e) => {
                     e.preventDefault();
-                    openNemo();
+                    openNemo(e);
                   }}
                   aria-label="Open interactive NEMO sonar lab"
                 >
